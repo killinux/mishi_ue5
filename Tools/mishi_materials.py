@@ -20,11 +20,12 @@ Masters live in /Game/Mishi/Materials; each is a small graph round a Custom (HLS
 import_slice.py calls build_masters() and make_instance(); VERSION is stored on each master (asset user data would be heavier: a
 texture parameter group name carries it) - bump it and the masters are rebuilt on the next import.
 """
+import math
 import os
 
 import unreal
 
-VERSION = 21
+VERSION = 22                    # 22: hair SheenColor (11-29)
 MATS = "/Game/Mishi/Materials"
 
 mel = unreal.MaterialEditingLibrary
@@ -585,6 +586,7 @@ def build_hair(d):
     uv = g.uv()
     base = g.tex("BaseMap", d["white"], S.SAMPLERTYPE_COLOR, (uv, ""))
     tint = g.vector("BaseColor", (1, 1, 1, 1))
+    sheen = g.vector("SheenColor", (0, 0, 0, 0))
     mga = g.tex("StrandMap", d["mask"], S.SAMPLERTYPE_MASKS, (uv, ""))
     occ = g.scalar("OcclusionStrength", 0.3)
     root = g.scalar("RootDarkening", 0.2)
@@ -592,8 +594,14 @@ def build_hair(d):
 // MGA.B: each strand's shade inside its lock; the roots (bottom of the cards' texture) a little deeper, as hair is at the scalp
 float shade = lerp(1.0, Mga.b, Occ);
 float rootward = saturate((UV.y - 0.55) / 0.4);
-return Base * Tint * shade * (1.0 - Root * rootward);
-""", [("Base", base, "RGB"), ("Tint", tint, ""), ("Mga", mga, "RGB"), ("Occ", occ, ""), ("Root", root, ""), ("UV", uv, "")], F3, desc="hair colour")
+float3 albedo = Base * Tint * shade * (1.0 - Root * rootward);
+// The game's hair is lit through two broad Kajiya-Kay lobes tinted with its specular colours and weighted 0.5 x (1 - albedo):
+// dark hair shines MORE.  For dark hair that is most of its colour (Rouffe's g08: albedo 0.09, red, against 0.20 as the game's
+// own portrait of her shows it).  Unreal's lit hair has no such lobe: its mean over the strand's angles is taken into the
+// colour (SheenColor, from the game's numbers - hair_sheen(); black = none)
+return albedo + 0.5 * (1.0 - albedo) * Sheen * shade;
+""", [("Base", base, "RGB"), ("Tint", tint, ""), ("Mga", mga, "RGB"), ("Occ", occ, ""), ("Root", root, ""), ("UV", uv, ""),
+      ("Sheen", sheen, "RGB")], F3, desc="hair colour")
     g.out(col, "", "BaseColor")
     g.out(g.scalar("SpecularLevel", HAIR_LOOK["specular"]), "", "Specular")
     g.out(g.scalar("Roughness", HAIR_LOOK["roughness"]), "", "Roughness")
@@ -860,6 +868,30 @@ def linear_rgba(c):
     return (srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), c[3] if len(c) > 3 else 1.0)
 
 
+def kk_mean(shrink):
+    """The mean of the game's Kajiya-Kay lobe - smooth((T.H + 1) / 2) x sin(T, H)^(shrink^2) - over T.H from -1 to 1."""
+    n = max(float(shrink) ** 2, 0.01)
+    total = 0.0
+    for i in range(512):
+        x = -1.0 + (i + 0.5) / 256.0
+        t = (x + 1.0) * 0.5
+        total += t * t * (3.0 - 2.0 * t) * max(math.sqrt(max(0.0, 1.0 - x * x)), 1e-4) ** n
+    return total / 512.0
+
+
+def hair_sheen(c, f):
+    """The game's two hair highlights (ROE/Hair: _PrimarySpecularColor x lobe(_PrimaryShrink) + the secondary), averaged over
+    the strand's angles: what the colour of hair gains from them.  (0, 0, 0) without the numbers."""
+    out = [0.0, 0.0, 0.0]
+    for colour, shrink in (("_PrimarySpecularColor", "_PrimaryShrink"), ("_SecondarySpecularColor", "_SecondaryShrink")):
+        if colour in c and shrink in f:
+            k = kk_mean(f[shrink])
+            lin = linear_rgba(c[colour])
+            for i in range(3):
+                out[i] += lin[i] * k
+    return out
+
+
 def classify(name, d):
     """Which master a game material goes to - from its shader when Unity named one, from its slots and name otherwise."""
     low = name.lower()
@@ -995,6 +1027,7 @@ def make_instance(name, d, lookup, masters, folder):
         tex("StrandMap", "_OcclusionMaskMap")
         tex("NormalMap", "_BumpMap")
         vector("BaseColor", linear_rgba(base_color))
+        vector("SheenColor", tuple(hair_sheen(c, f)) + (1.0,))
         scalar("OcclusionStrength", f.get("_OcclusionStrength", 0.3))
         scalar("Cutoff", f.get("_Cutoff", 0.5))
         scalar("Shift", HAIR_LOOK["shift"])

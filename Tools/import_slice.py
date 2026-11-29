@@ -159,9 +159,15 @@ def role_of(slot):
     return "normal" if slot in NORMAL_SLOTS else "mask" if slot in MASK_SLOTS else "color"
 
 
-def set_texture_role(tex, role, character=False):
+def set_texture_role(tex, role, character=False, fine=False):
+    """fine: BC7 for every texture but a normal map (an effect's 256 px masks magnified on a particle at the lens: DXT's
+    4 x 4 blocks are squares 20 px wide there)."""
     TC = unreal.TextureCompressionSettings
-    if role == "normal":
+    if fine and role != "normal":
+        setp(tex, "compression_settings", TC.TC_BC7)
+        if role == "mask":
+            setp(tex, "srgb", False)
+    elif role == "normal":
         setp(tex, "compression_settings", TC.TC_NORMALMAP)
         setp(tex, "srgb", False)
         setp(tex, "flip_green_channel", True)      # Unity's normal maps are OpenGL style (green up), Unreal's DirectX
@@ -239,7 +245,7 @@ def default_textures():
     return out
 
 
-def import_textures(wanted, folder, character=False):
+def import_textures(wanted, folder, character=False, fine=False):
     """wanted: {asset name: (file, role)}.  Imports what is not there yet (all with --force); returns {asset name: texture}."""
     todo = [(n, f, r) for n, (f, r) in sorted(wanted.items()) if os.path.isfile(f) and (FORCE or not exists(folder, n))]
     import_tasks([f for _, f, _ in todo], folder, names=[n for n, _, _ in todo])
@@ -251,7 +257,7 @@ def import_textures(wanted, folder, character=False):
             warn("texture %s (%s) is not there" % (n, f))
             continue
         if n in fresh:
-            set_texture_role(tex, role, character)
+            set_texture_role(tex, role, character, fine)
         out[n] = tex
     return out, len(todo)
 

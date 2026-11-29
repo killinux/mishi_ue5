@@ -530,8 +530,13 @@ def step(src_dir, slice_folder, defaults, import_textures, warn, force=False):
             info = json.load(f)
     folder = slice_folder + "/Fx"
     roles = texture_roles(materials)
-    wanted = {"T_fx_" + mm.safe_name(os.path.splitext(f)[0]): (os.path.join(fx, "textures", f), role) for f, role in roles.items()}
-    assets, imported = import_textures(wanted, folder)
+    # a texture with the game's compression blocks in it has a smoothed copy beside it (Tools/fx_deblock.py, run by
+    # make_showcase.py): that one is brought in; and every effect texture as BC7, not DXT, so no new blocks come on top
+    def source(f):
+        smooth = os.path.join(fx, "textures_smooth", f)
+        return smooth if os.path.isfile(smooth) else os.path.join(fx, "textures", f)
+    wanted = {"T_fx_" + mm.safe_name(os.path.splitext(f)[0]): (source(f), role) for f, role in roles.items()}
+    assets, imported = import_textures(wanted, folder, fine=True)
     lookup = {}
     TA = unreal.TextureAddress
     for f in roles:

@@ -26,6 +26,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fx_deblock  # noqa: E402
 import mishi_fbx  # noqa: E402
 import mishi_sky  # noqa: E402
 
@@ -75,6 +76,9 @@ SPRING_KINDS = [
     # (g05's ribands - the shawl down her back and the two at her sides; their "_Dummy" bones are the chains' fixed roots.
     # Her clips key them all, and her hair: the keys are what the cloth is pulled to, the wind and the lag come on top)
     ("ribbon", re.compile(r"^riband_(?!.*dummy)", re.I)),
+    # (g08's sun hat: two long ribbons hang from the bow at its band - Hat_bow tie00 is the bow, 04-05 and 06-07 the ribbons.
+    # No clip keys them: without cloth they hung stiff through every turn of hers)
+    ("hat", re.compile(r"^hat_bow", re.I)),
     ("skirt", re.compile(r"skirt", re.I)),
     ("hair", re.compile(r"hair|braid|bangs|hari", re.I)),
 ]
@@ -94,6 +98,11 @@ SPRING_PRESETS = {
     "ribbon": {"gravity": 3.0, "damping": 0.1, "radius": 0.015, "restore": 0.16, "attenuation": 0.8, "limit_root": 10.0, "limit_tip": 45.0,
                "inertia": 0.3, "move_limit": 2.0, "world_inertia": 0.25, "world_move_limit": 1.5, "particle_limit": 3.0, "floor": False,
                "wind": 1.0, "colliders": ["hips", "thigh_l", "thigh_r", "torso"]},
+    # ribbons hanging from a hat's brim, a hand beside her shoulder: free to swing out (a little looser at the root than a
+    # riband sewn to her clothes), kept off her head, neck, chest and upper arms
+    "hat": {"gravity": 3.0, "damping": 0.1, "radius": 0.012, "restore": 0.12, "attenuation": 0.8, "limit_root": 20.0, "limit_tip": 55.0,
+            "inertia": 0.4, "move_limit": 2.0, "world_inertia": 0.35, "world_move_limit": 2.0, "particle_limit": 3.0, "floor": False,
+            "wind": 1.0, "colliders": ["head", "neck", "torso", "upperarm_l", "upperarm_r"]},
     "skirt": {"gravity": 5.0, "damping": 0.15, "radius": 0.02, "restore": 0.2, "attenuation": 0.8, "limit_root": 5.0, "limit_tip": 35.0,
               "inertia": 0.3, "move_limit": 3.0, "depth_inertia": 0.3, "world_inertia": 0.15, "world_move_limit": 1.0,
               "world_turn_limit": 120.0, "max_distance_root": 0.03, "max_distance_tip": 0.25, "particle_limit": 4.0, "floor": True,
@@ -112,6 +121,8 @@ SPRING_COLLIDERS = [
     {"name": "torso", "a": "Bip001 Spine", "b": "Bip001 Spine2", "ra": 0.095, "rb": 0.105},
     {"name": "neck", "a": "Bip001 Neck", "b": "Bip001 Head", "ra": 0.042, "rb": 0.045},
     {"name": "head", "a": "Bip001 Head", "ra": 0.088, "offset_a": [8.0, -1.0, 0.0]},
+    {"name": "upperarm_l", "a": "Bip001 L UpperArm", "b": "Bip001 L Forearm", "ra": 0.045, "rb": 0.036},
+    {"name": "upperarm_r", "a": "Bip001 R UpperArm", "b": "Bip001 R Forearm", "ra": 0.045, "rb": 0.036},
 ]
 # the wind over the castle's roof: where it blows to in her own space (x her right, z ahead), m/s2 on cloth of wind 1, the share
 # of it that comes and goes, the seconds of its slowest gust
@@ -145,6 +156,22 @@ def chains_of(names, bones, parents):
     return out
 
 
+def without_knots(names, bones, parents, shortest=2):
+    """The named bones that make chains of at least `shortest` bones once the knots are out: a knot is a bone two chains start
+    at (the bow both ribbons hang from) - the solver follows one child of a bone, so the other ribbon would not swing at all,
+    and the knot itself would swing as the first bone of the one it took.  A bone left alone (a loop of the bow) stays as the
+    clip has it."""
+    named = set(names)
+    kids = {}
+    for i, b in enumerate(bones):
+        p = bones[parents[i]] if parents[i] >= 0 else None
+        if b in named and p in named:
+            kids.setdefault(p, []).append(b)
+    knots = {b for b, k in kids.items() if len(k) > 1}
+    chains = chains_of([b for b in names if b not in knots], bones, parents)
+    return [b for chain in chains if len(chain) >= shortest for b in chain]
+
+
 def springs(d):
     """The sets of bones the cloth solver takes, by kind, from the rig's own bone names (female_anim.json), and the body they
     lie against, fitted to the slice's own mesh (female.fbx)."""
@@ -169,6 +196,8 @@ def springs(d):
                 continue
             if next((k for k, rx in SPRING_KINDS if rx.search(b)), None) == kind:
                 names.append(b)
+        if kind == "hat":
+            names = without_knots(names, bones, parents)
         if not names:
             continue
         short = []
@@ -547,6 +576,8 @@ def main():
     # the skills' effects, baked: a part that has them starts their playback with itself
     fx = effects(d)
     if fx:
+        # (the game's effect masks carry its compression blocks: smoothed copies for the import - Tools/fx_deblock.py)
+        fx_deblock.run(d)
         for part, action in fx["actions"].items():
             if part in seen:
                 cues.setdefault(part, []).insert(0, {"time": 0.0, "kind": "fx", "action": action})
