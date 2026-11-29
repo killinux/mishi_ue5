@@ -27,3 +27,6 @@ Plugins/
 
 # previews of the generated textures (for the eye; Tools/make_*.py writes them again)
 Tools/textures/*_preview.jpg
+
+# the packaging's file open order logs
+Build/

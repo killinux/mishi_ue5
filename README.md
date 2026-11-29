@@ -24,6 +24,8 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 - **露妃 · 皎绫丽装 g08 × s01**（`g08_s01`）—— 夏日海边：宽檐遮阳帽、蕾丝泳装、披肩、游泳圈；三个技能都是水
   （普攻冲到敌人面前一个水球、技能 2 "汹涌水幕"在敌人那边升起水幕和水球、大招"亮丽谢幕"脚下涌起大片水花）。
   启动：`powershell -File Tools\ue.ps1 play -Slice g08_s01`。
+- **天乃宫妃 · 寂静之冕 m02 × s01**（`m02_s01`）—— 身上缠着黑色液体、背后发光的翼膜、头顶一圈黑色触手；技能是黑色液体
+  （秽液残舞、畸肉突涌：大招从地上涌出一大团黑液和几条巨大的触手）。启动：`powershell -File Tools\ue.ps1 play -Slice m02_s01`。
 
 ## 目录
 
@@ -44,6 +46,8 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 | `Tools/still_noise.py` / `shots_noise.json` | 定住一个姿势连拍 N 帧，量画面自己的闪动和细节（比较抗锯齿 / 降噪方案用） |
 | `Tools/check_tracks.py` / `check_parents.py` | 体检：动作轨道里的阶梯、镜像骨骼、手腕错位（导入前，系统 Python）/ 丢了父级的材质实例（编辑器里跑） |
 | `Tools/film_scan.py` / `film_jitter.py` / `film_sheet.py` | 成片检查：被挡住的帧 / 帧间跳变 / 拼版 |
+| `Tools/package.ps1` | **打包成 exe**：选人菜单 + 所有已导入的场景，输出 `out\package\Windows\MishiUE.exe`（见"打包成 exe"） |
+| `Tools/make_menu.py` / `import_menu.py` | 菜单的列表和图片（每个场景一张自己拍的静帧）/ 在编辑器里做菜单关卡 `/Game/Mishi/Maps/Menu` |
 | `Tools/fx_deblock.py` | 特效贴图里游戏压缩留下的 4×4 方块：给这样的贴图做一份平滑、放大一倍的副本（`fx\textures_smooth`），导入时用它；`make_showcase.py` 会自动跑 |
 | `Tools/film.py` / `film.cmd` | **自己做多机位视频**：选服装和动作，一条命令从分镜到成片（见"自己做一个动作的多机位视频"） |
 | `Tools/make_angles_tour.py` / `tour_captions.py` / `film_check.py` | 一个动作的多机位影片：写分镜表（每个机位把动作完整放一遍）/ 把每个镜头的标题写进成片 / 查镜头擦到舞台的帧 |
@@ -476,6 +480,17 @@ python tools\roe_showcase.py a06                                                
   `make_showcase.py` 的 `CLIP_ALIASES` 认这两个错名。她没有 UR 姿态。前片（`Skirt_L_01` / `Skirt_R_01`，921 个共用顶点）按一片布解算。
   游戏材质缓存（`E:\game_export\RiseOfEros\_meta\_hq_materials`）里没有 j08：导入时警告"no game material data"，角色贴图
   全部用切片自己 `textures\` 里 Unity 导出的那份，看下来材质都对。
+- **天乃宫妃 · 寂静之冕（m02，11-29 用户："寂静之冕这个角色也复现一下战斗场面和出厂动画，这个应该是有液体效果的"）**：
+  Unity 工程里本来就有她，从 `BuildAll` 起导出即可。她"互动"两个片段也拼错成 `recat_01/02`。
+  - **会动的网格特效**：她大招里的触手不是粒子，是一个蒙皮网格（`FX_skill03`），由特效自己的 Timeline 让它长出来、卷动
+    （`FX_H_suit_Amano_2_skill03_hit_Timeline_2_all` 放置若干个 `..._Timeline_1`）。Unity 的特效导出原来只烘焙粒子，
+    这类特效整个被跳过。现在 `MishiUeEffects.cs`（mishi 工程）：一个名字只对应"只有 Timeline / 网格"的预制体时也收下，
+    每帧按特效自己的时间把它的 Timeline `Evaluate` 一下，把它当时显示的每个网格（蒙皮的先 `BakeMesh`）按"三角形汤"写进
+    烘焙文件。触手用的是她自己的材质（低模的 `pc_m02_ld_body2`）：`make_showcase.py` 的 `fx_material_name()` 和
+    `mishi_fx.py` 让这样的批次直接用角色自己的材质实例（高模的那个），所以触手是有光照、有高光的黑色液体。
+  - 游戏的 `Particles/Unlit` 着色器不用 `_Emissive`（材质里残留着别的着色器的值）：原来照加，她的水滴成了实心的橙红
+    圆片；现在只有开了 `_EMISSION` 才用 `_EmissionColor`（审音者也有一个材质受影响，重新导入特效后生效）。
+  - 还没解决：黑色液体在我们这里是纯黑，Unity 里按游戏着色器是深紫；技能 1 / 2 有一块大的暗色紫纹平面（溶解没有生效）。
 - **露妃 · 皎绫丽装（g08，11-29 用户："再做个rouffe的皎绫丽装吧"，从水系招式调研里挑的；`suit_Luf_8`）**：同样从游戏还原。
   她的"互动 1"片段在游戏里叫 `reac_t01`（`CLIP_ALIASES` 也认它）。技能 2 "汹涌水幕"的时间线 8.2 秒，但看得见的水只有
   0.75 秒脚下的水花和 0.9 – 1.9 秒敌人那边（她前方 6 m）悬在半空的水幕和水球。
@@ -986,3 +1001,32 @@ a08_s01 展示动作、RTX 4090 Laptop、硬件光追 Lumen（帧/秒）：
   眼睛的大小参数和眼睑遮蔽图照用女性的；`pc_a00_nk_dick` 那块材质没有烘焙图（HS2 的对应部位是另一个网格、另一套贴图）
 - 回忆模式、换身体、更多场景和房间、选择菜单
 - 打包（Cook）：中文字体在打包版里需要带一个 CJK 字体
+
+## 打包成 exe
+
+11-29 用户："把这个游戏做成exe吧，做个类似ROE的选人的页面，选了人之后可以去密室，也可以展示战斗场面"。
+
+```powershell
+cd E:\code\othercode\mishi_ue5
+powershell -File Tools\package.ps1                 # 菜单 + 打包（Development，带控制台），约 30 – 60 分钟
+powershell -File Tools\package.ps1 -Config Shipping  # 发布版：没有控制台、日志
+powershell -File Tools\package.ps1 -SkipMenu -NoCook # 只把特效数据重新拷到已有的包里
+```
+
+结果是 `out\package\Windows\MishiUE.exe`（双击启动）。包里是游戏的角色和场景：**只在这台电脑上用，不要上传、不要发给别人**。
+
+- **选人页面**（`SMishiMenu`，Slate，按 1920×1080 排版、随窗口缩放）：一排角色卡（她第一套战斗服的脸部特写），点进去是
+  她的页面：左边大图跟着鼠标指的条目变，右边"战斗展示"（每套服装一张全身图）和"密室"（每个场景一张图；没有的写
+  "她还没有密室场景"）。点条目进入那个场景；**在场景里按 Esc 或点面板上的"返回选人"回到菜单**，并回到刚才那个角色的页面。
+- 菜单的数据来自已导入的场景：`Import\<场景>\slice.json` + `Content\Mishi\Maps\<场景>.umap` 都在的才算；角色按模型字母
+  分组（a 伊娜丝、g 露妃、j 琳恩、m 天乃宫妃……，名字是游戏 CharacterName 表里的）。图片是 `make_menu.py` 用
+  `ue.ps1 stills` 在我们自己的场景里拍的（`out\stills\<场景>_menu`，拍过就不再拍，`--reshoot` 重拍），不用游戏的界面图。
+  新导入一个场景后重新跑 `package.ps1` 就会出现在菜单里。
+- 打包时 `package.ps1` 把 `Content\Mishi\Maps` 下每个关卡都列进 `-map=`：只靠 `DirectoriesToAlwaysCook=/Game/Mishi`，
+  关卡里的资源都进了包，关卡本身却没有（菜单能开，点进场景报 "Failed to load package"）。`Config\DefaultGame.ini` 里
+  `bUseZenStore=False`：用 Zen 存储时烘焙成功、收集文件那一步连不上 ZenServer。
+- 运行时唯一要从磁盘读的是各场景烘焙好的特效（`Import\<场景>\fx\fx_index.json` + `fx_*.bin`）：`package.ps1` 打完包后
+  把它们拷到 `out\package\Windows\MishiUE\Import\...`。
+- `Config\DefaultEngine.ini` 的 `GameDefaultMap` 现在是菜单；`ue.ps1 play -Slice ...` 照旧直接打开那个场景。
+- 检查：`MishiUE.exe -MishiMenuTest` 自动走一遍（列表 → 第一个角色 → 她的第一个战斗 → 回菜单 → 她的第一个密室），
+  每一步截图到 `Windows\MishiUE\Saved\MishiMenuTest\`，然后退出。

@@ -1,6 +1,7 @@
 #include "SMishiHud.h"
 #include "MishiCameraPawn.h"
 #include "MishiCouple.h"
+#include "MishiMenu.h"
 #include "MishiPlayerController.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -60,6 +61,14 @@ void SMishiHud::Construct(const FArguments& InArgs)
 
 	// (a wrap box: a showcase's nine actions, the switches and the camera presets are wider than a 1600 px window)
 	TSharedRef<SWrapBox> Bar = SNew(SWrapBox).UseAllottedSize(true).HAlign(HAlign_Center);
+	// "fan hui xuan ren" - back to the menu (Esc), where the build has one
+	Bar->AddSlot().Padding(FMargin(3.f, 3.f, 14.f, 3.f))
+	[
+		SNew(SBox).Visibility(AMishiMenuController::HasMenu() ? EVisibility::Visible : EVisibility::Collapsed)
+		[
+			Button(MISHI_TEXT("\u8FD4\u56DE\u9009\u4EBA"), [this]() { if (Owner.IsValid()) AMishiMenuController::OpenMenu(Owner.Get()); }, nullptr, 100.f)
+		]
+	];
 	// a button per phase of the slice (the eros mode's four, a showcase's actions under their own names): those the slice has
 	for (int32 I = 0; I < 10; ++I)
 	{

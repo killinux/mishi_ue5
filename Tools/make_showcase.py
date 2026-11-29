@@ -51,7 +51,9 @@ TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审�
           # (the game's BattleSuitName: suit_Lynn_8_name = 赤血霸王 / Crimson Overlord; Lynn's models are the j ones)
           "j08": "琳恩 · 赤血霸王（j08）",
           # suit_Luf_8_name = 皎绫丽装; her water skill (汹涌水幕) is skill 2
-          "g08": "露妃 · 皎绫丽装（g08）"}
+          "g08": "露妃 · 皎绫丽装（g08）",
+          # suit_Amano_2_name = 寂静之冕 ("Crown of Silence"); her skills 秽液残舞 / 畸肉突涌 are black liquid
+          "m02": "天乃宫妃 · 寂静之冕（m02）"}
 # the skill sheet's actions that drive each part
 SHEET_ACTION = {"skill_01": "skill1", "skill_02": "skill2", "skill_03": "skill3", "hurt": "hurt", "die": "die"}
 # The unit's looping buff timeline - the "ur" aura of an ultra-rare suit: flames and sparks round her, FX_H_demonize_ur on the
@@ -414,6 +416,16 @@ def safe_name(name):
     return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in name)
 
 
+def fx_material_name(name, m):
+    """The asset an effect batch draws with: MI_fx_<material>; a mesh of the effect drawn with one of the character's own
+    materials (shader ROE/Character ..., not ROE/Particles - m02's tentacles are her body2, the low-detail one) draws with the
+    character's material instance, its high-detail twin (Tools/mishi_fx.py puts it in the slice's effect materials)."""
+    shader = m.get("shader") or ""
+    if shader.startswith("ROE/") and not shader.startswith("ROE/Particles"):
+        return "MI_" + safe_name(name.replace("_ld_", "_hd_"))
+    return "MI_fx_" + safe_name(name)
+
+
 def effects(d):
     """The skills' baked effects (Unity's ExportEffects wrote <slice>/fx): fx_index.json, what the game module reads - per
     action its file and batches, each with its material's asset name and which vertex layout its shader reads."""
@@ -435,7 +447,7 @@ def effects(d):
                             "max_elems": b["max_elems"], "uv1": b["uv1"], "uv2": b["uv2"],
                             # the newest shader reads custom data from TEXCOORD1 / 2, the older ones from TEXCOORD0.zw / 1.xy
                             "layout": 1 if (m.get("shader") or "").endswith("UnlitMaster") else 0,
-                            "material": "MI_fx_" + safe_name(b["material"]),
+                            "material": fx_material_name(b["material"], m),
                             "order": [m.get("queue", b.get("queue", 3000)), b.get("sorting_order", 0), b["id"]]})
         batches.sort(key=lambda b: b["order"])
         actions.append({"name": a["name"], "part": a["part"], "file": a["file"], "frames": a["frames"], "fps": index["fps"],

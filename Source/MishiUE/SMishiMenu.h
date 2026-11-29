@@ -1,0 +1,61 @@
+// The menu's pages (Slate, no UMG asset): the characters as cards; a character's page with her battle showcases and her eros
+// rooms, the picture of what is under the cursor large beside them.  The whole is laid out for 1920 x 1080 and scaled to the window.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class AMishiMenuController;
+class AMishiMenuInfo;
+class SBox;
+struct FSlateBrush;
+
+class SMishiMenu : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMishiMenu) {}
+		SLATE_ARGUMENT(AMishiMenuController*, Owner)
+		SLATE_ARGUMENT(AMishiMenuInfo*, Info)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	/** A character's page; INDEX_NONE: the list of characters. */
+	void ShowCharacter(int32 Index);
+	/** Esc: from a character's page back to the list (true); on the list there is nothing to go back to (false). */
+	bool Back();
+	int32 NumCharacters() const { return Chars.Num(); }
+	/** The map of a character's first battle (bRoom false) or first room; empty when she has none. */
+	FString FirstMap(int32 Character, bool bRoom) const;
+
+private:
+	struct FEntry
+	{
+		FString Label;
+		FString Map;
+		int32 Image = INDEX_NONE;
+	};
+	struct FChar
+	{
+		FString Name;
+		int32 Image = INDEX_NONE;
+		TArray<FEntry> Battles;
+		TArray<FEntry> Rooms;
+	};
+
+	TWeakObjectPtr<AMishiMenuController> Owner;
+	TArray<FChar> Chars;
+	TArray<TSharedPtr<FSlateBrush>> Brushes;        // one per picture of the info actor (which keeps the textures loaded)
+	TSharedPtr<SBox> Page;
+	FString Title;
+	int32 Current = INDEX_NONE;                     // whose page is shown
+	int32 HoveredCard = INDEX_NONE;                 // the card under the cursor on the list
+	FString HoveredMap;                             // the entry under the cursor on a page
+	int32 BigImage = INDEX_NONE;                    // what the page's large picture shows
+
+	const FSlateBrush* Brush(int32 Image) const;
+	TSharedRef<SWidget> ListPage();
+	TSharedRef<SWidget> CharacterPage(int32 Index);
+	TSharedRef<SWidget> Entry(const FEntry& E, bool bRoom);
+	TSharedRef<SWidget> TextButton(const FText& Label, TFunction<void()> OnClick, float Width);
+};

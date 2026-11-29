@@ -509,6 +509,11 @@ def make_instance(name, d, lookup, masters, folder, info=None, aura_alpha=None):
         vector("Tiling", st("_BaseMap") + (0, 0))
         vector("Speed", c.get("_Speed", [0, 0, 0, 0]))
         e = c.get("_Emissive", [0, 0, 0, 1])
+        if (d.get("shader") or "").endswith("Particles/Unlit"):
+            # Pinkcore's Unlit has no _Emissive (a value left behind in the material from another shader): its glow is the
+            # emission map x _EmissionColor, with _EMISSION on.  m02's droplets kept an orange _Emissive and came out as solid
+            # orange discs where the game draws them dark
+            e = c.get("_EmissionColor", [0, 0, 0, 1]) if ("_EMISSION" in kw or f.get("_EnableEmission", 0) > 0.5) else [0, 0, 0, 1]
         vector("Emissive", (e[0], e[1], e[2], 1.0))             # an HDR colour: stored linear
         scalar("Cutoff", f.get("_Cutoff", 0.5) if "_ALPHATEST_ON" in kw else -1.0)
     mel.update_material_instance(mi)
@@ -565,6 +570,16 @@ def step(src_dir, slice_folder, defaults, import_textures, warn, force=False):
     aura = {m: v for m, v in aura.items() if m not in once}
     out, kinds = [], {}
     for name, d in sorted(materials.items()):
+        shader = d.get("shader") or ""
+        if shader.startswith("ROE/") and not shader.startswith("ROE/Particles"):
+            # a mesh of the effect in one of the character's own materials (m02's tentacles: her body2): her instance of it
+            # (its high-detail twin), as make_showcase.py names it in fx_index.json
+            twin = character_instance(slice_folder, "MI_" + mm.safe_name(name.replace("_ld_", "_hd_")))
+            if twin is not None:
+                out.append(twin)
+                kinds["character"] = kinds.get("character", 0) + 1
+                continue
+            warn("effects: %s is a character's material and its instance is not there - drawn with an effect master" % name)
         mi, kind = make_instance(name, d, lookup, masters, folder, info, aura.get(name))
         out.append(mi)
         kinds[kind] = kinds.get(kind, 0) + 1
@@ -581,4 +596,22 @@ def load(slice_folder):
             a = unreal.load_asset(p)
             if isinstance(a, unreal.MaterialInstanceConstant) and a.get_name().startswith("MI_fx_"):
                 out.append(a)
+    # (and the character's own instances its effect meshes draw with, as fx_index.json names them)
+    index = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), "Import", slice_folder.rstrip("/").split("/")[-1], "fx", "fx_index.json")
+    if os.path.isfile(index):
+        with open(index, encoding="utf-8") as f:
+            names = {b["material"] for a in json.load(f).get("actions", []) for b in a.get("batches", []) if not b["material"].startswith("MI_fx_")}
+        for n in sorted(names):
+            mi = character_instance(slice_folder, n)
+            if mi is not None:
+                out.append(mi)
     return out
+
+
+def character_instance(slice_folder, name):
+    """A character's material instance by name: the slice's own (a material from Unity's data) or the shared one (the game's)."""
+    for folder in (slice_folder + "/Materials", "/Game/Mishi/Characters/Materials"):
+        path = "%s/%s" % (folder, name)
+        if eal.does_asset_exist(path):
+            return unreal.load_asset(path)
+    return None

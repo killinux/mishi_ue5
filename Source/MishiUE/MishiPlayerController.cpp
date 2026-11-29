@@ -1,6 +1,7 @@
 #include "MishiPlayerController.h"
 #include "MishiCameraPawn.h"
 #include "MishiCouple.h"
+#include "MishiMenu.h"
 #include "MishiUE.h"
 #include "SMishiHud.h"
 #include "Camera/PlayerCameraManager.h"
@@ -663,6 +664,8 @@ float AMishiPlayerController::Axis(const FKey& Minus1, const FKey& Minus2, const
 void AMishiPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (FMishiMenuTest::On())
+		FMishiMenuTest::TickScene(this, DeltaTime);
 	if (!Couple.IsValid())
 		for (TActorIterator<AMishiCouple> It(GetWorld()); It; ++It)
 		{
@@ -719,4 +722,6 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::N)) C->SkinVersion = (C->SkinVersion + 2) % 3;        // 2 -> 1 -> 0 -> 2
 	}
 	if (WasInputKeyJustPressed(EKeys::H)) ToggleHud();
+	// back to the menu, where the build has one (the packaged game: Tools/package.ps1)
+	if (WasInputKeyJustPressed(EKeys::Escape)) AMishiMenuController::OpenMenu(this);
 }
