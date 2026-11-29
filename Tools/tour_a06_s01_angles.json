@@ -1,0 +1,12 @@
+[
+  {"name": "open", "label": "", "phase": 0, "seconds": 1.5, "yaw": 40, "y": 0.3, "zoom": 1.1, "drift": -4.0},
+  {"name": "front_wide", "label": "1 / 9 · 正面 · 全景", "phase": 6, "seconds": 6.185, "yaw": 15, "y": 0.5, "zoom": 1.45},
+  {"name": "front_right", "label": "2 / 9 · 右前方", "phase": 6, "seconds": 6.185, "yaw": 60, "y": 0.45, "zoom": 1.2},
+  {"name": "right", "label": "3 / 9 · 右侧", "phase": 6, "seconds": 6.185, "yaw": 105, "y": 0.45, "zoom": 1.2},
+  {"name": "back", "label": "4 / 9 · 背面", "phase": 6, "seconds": 6.185, "yaw": 195, "y": 0.5, "zoom": 1.25},
+  {"name": "left", "label": "5 / 9 · 左侧", "phase": 6, "seconds": 6.185, "yaw": 285, "y": 0.45, "zoom": 1.2},
+  {"name": "low", "label": "6 / 9 · 低机位", "phase": 6, "seconds": 6.185, "yaw": 340, "y": 0.1, "zoom": 1.1},
+  {"name": "close_up", "label": "7 / 9 · 上半身近景", "phase": 6, "seconds": 6.185, "bone": "Bip001-Spine2", "yaw": 25, "y": 0.5, "zoom": 0.5},
+  {"name": "close_hip", "label": "8 / 9 · 腰臀近景", "phase": 6, "seconds": 6.185, "bone": "Bip001-Pelvis", "yaw": 225, "y": 0.5, "zoom": 0.6},
+  {"name": "orbit", "label": "9 / 9 · 环绕", "phase": 6, "seconds": 7.585, "yaw": 15, "y": 0.5, "zoom": 1.3, "drift": 50.0}
+]

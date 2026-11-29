@@ -39,6 +39,7 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 | `Tools/still_noise.py` / `shots_noise.json` | 定住一个姿势连拍 N 帧，量画面自己的闪动和细节（比较抗锯齿 / 降噪方案用） |
 | `Tools/check_tracks.py` / `check_parents.py` | 体检：动作轨道里的阶梯、镜像骨骼、手腕错位（导入前，系统 Python）/ 丢了父级的材质实例（编辑器里跑） |
 | `Tools/film_scan.py` / `film_jitter.py` / `film_sheet.py` | 成片检查：被挡住的帧 / 帧间跳变 / 拼版 |
+| `Tools/make_angles_tour.py` / `tour_captions.py` | 一个动作的多机位影片：写分镜表（每个机位把动作完整放一遍）/ 把每个镜头的标题写进成片 |
 | `Tools/make_showcase.py` / `mishi_sky.py` | 展示切片：Unity 导出的原始数据 → `slice.json`（含骨骼布料的配置、特效索引）/ 把舞台的天空盒烘焙成一张经纬图 |
 | `Tools/mishi_fx.py` | 技能特效的材质：游戏四个粒子着色器的母材质（代码生成）+ 每个游戏材质一个实例 |
 | `Config/` | 硬件光追 Lumen + 虚拟阴影、路径追踪、无烘焙光照、手动曝光、TSR 100%、SM6；默认地图和 GameMode；传统 FBX 导入；动画默认 60 fps；Python 远程执行 |
@@ -477,6 +478,33 @@ UR 的服装（g04、g05、a06，a08 没有）还有第十个"UR 姿态"（片�
 
 **自由镜头跟人**：轨道中心跟着她的胯（`Bip001`）走，水平全跟、起跳只跟一半、原地晃动不跟，滞后 0.22 秒。
 近景的清晰纵深放宽到 36 cm（一块肩甲从前沿到后沿都清楚）。
+
+**一个动作的多机位影片**（11-29 用户："审音者的大招，多个角度帮我做个视频" → `out\a06_s01\03_审音者_大招_多机位.mp4`，59 秒）：
+同一个动作从 9 个机位各完整放一遍 —— 正面全景、右前方、右侧、背面、左侧、低机位、上半身近景（绕 `Bip001-Spine2`）、
+腰臀近景（左后方，绕 `Bip001-Pelvis`）、环绕（50°/秒）—— 带游戏的语音、音效和 BGM，左下角标机位名。
+
+```powershell
+python Tools\make_angles_tour.py Import\a06_s01          # 分镜表 -> Tools\tour_a06_s01_angles.json（默认大招；--action skill1 换动作，--only 只留几个机位）
+# 先录一版小样核对构图（离屏，约 3 分钟），每个机位 6 帧拼成一张图看
+powershell -File Tools\ue.ps1 tour -Slice a06_s01 -Shots Tools\tour_a06_s01_angles.json -Tag angles_preview -ResX 960 -ResY 540
+python Tools\film_sheet.py out\a06_s01_tour_angles_preview.mp4 Saved\MishiTour\a06_s01\timeline.json sheet.jpg --per-shot 6
+# 正片（1080p 约 4 分钟）-> out\a06_s01_tour_angles.mp4（没有字的版本），再把机位名写进画面
+powershell -File Tools\ue.ps1 tour -Slice a06_s01 -Shots Tools\tour_a06_s01_angles.json -Tag angles -ResX 1920 -ResY 1080
+python Tools\tour_captions.py out\a06_s01_tour_angles.mp4 Saved\MishiTour\a06_s01\timeline.json Tools\tour_a06_s01_angles.json `
+    out\a06_s01\03_审音者_大招_多机位.mp4 --title "伊娜丝 · 审音者 · 大招"
+```
+
+- **一个机位 = 一个镜头**：动作的按键在切镜头的那一帧按下（`phase` 只在镜头开始时按）。想在动作前留一拍站姿就得再加一个同机位的
+  镜头，那是第二次"切" —— 画面的时间累积（抗锯齿、Lumen）在一个静止的画面中间被清掉一次；所以改成每段结尾留 0.6 秒站姿，
+  当作下一次切换前的停顿。
+- **yaw 的方向**（相对自由镜头的默认朝向）：15 是正面，往大走依次是她的右侧（105）、背面（195）、左侧（285）。
+  哪边是哪边、近景框到哪里，都是先看小样定的。
+- 分镜表里的 `label` 游戏不读；`tour_captions.py` 按 `timeline.json` 里每个镜头的起始帧把它叠在画面左下角（字用 Pillow 画成
+  小图，ffmpeg `overlay` 按时间段显示，声音原样复制）。字是录完以后加的，改标题不用重录；`--names` 给没有标题的镜头标上镜头名
+  （检查用的拷贝）。
+- 腰臀近景那一段顺便就是"裙子在快动作里穿不穿模"的检查：逐帧放大看过，后片盖在臀上的时候没有皮肤透出来；4.4 秒转身时
+  后片被甩开是动作本身。
+- 别的展示切片、别的动作是同样的写法（`python Tools\make_angles_tour.py Import\g05_s01 --action skill2`）；只在 a06 的大招上录过。
 
 **天空**：舞台的天空盒是立方体贴图 × 4.59，游戏在它上面盖了一条雾色带，从地平线一直盖到仰角 41°、浓度 86% ——
 所以游戏里平视过去天空是一片平的浅蓝，底下的画（云海、雪山、贴着地平线的太阳）根本看不到。`mishi_sky.py`
