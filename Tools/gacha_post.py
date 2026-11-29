@@ -64,10 +64,12 @@ def main():
         te = starts[a.flash]
         v.append("eq=brightness='if(between(t,%.3f,%.3f),(1-(t-%.3f)/0.45)*0.85,0)':eval=frame" % (te, te + 0.45, te))
     # a cold night: blue-violet shadows, a little magenta in the highlights
-    v.append("colorbalance=rs=-0.05:gs=-0.07:bs=0.09:rm=0.03:gm=-0.05:bm=0.07:rh=0.03:gh=-0.03:bh=0.05")
+    # (the game's reveal is in a dark crypt; here the castle roof under a day sky - its highlights pulled down, the whole cooled)
+    v.append("curves=all='0/0 0.5/0.40 1/0.80'")
+    v.append("colorbalance=rs=-0.06:gs=-0.09:bs=0.12:rm=0.04:gm=-0.07:bm=0.09:rh=0.04:gh=-0.05:bh=0.06")
     if a.magenta in starts:
-        v.append("colorbalance=rs=0.18:gs=-0.12:bs=0.10:rm=0.26:gm=-0.16:bm=0.14:enable='between(t,%.3f,%.3f)'" % (starts[a.magenta], ends[a.magenta]))
-    v.append("eq=contrast=1.08:saturation=1.08")
+        v.append("colorbalance=rs=0.25:gs=-0.2:bs=0.16:rm=0.36:gm=-0.26:bm=0.22:rh=0.2:gh=-0.12:bh=0.12:enable='between(t,%.3f,%.3f)'" % (starts[a.magenta], ends[a.magenta]))
+    v.append("eq=contrast=1.12:saturation=1.12")
     v.append("vignette=angle=PI/4.4")
     v.append("fade=t=out:st=%.3f:d=1.2" % max(total - 1.2, 0.0))
     graph = "[0:v]" + ",".join(v) + "[v0]"
