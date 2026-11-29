@@ -5,6 +5,12 @@
 #include "MishiUE.h"
 #include "SMishiHud.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -653,6 +659,93 @@ void AMishiPlayerController::ToggleHud()
 		Hud->SetVisibility(bHudShown ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
 }
 
+void AMishiPlayerController::SetSceneHidden(bool bHide)
+{
+	UWorld* World = GetWorld();
+	if (!World || bHide == bSceneHidden)
+		return;
+	bSceneHidden = bHide;
+	if (!bHide)
+	{
+		for (int32 I = 0; I < HiddenScene.Num(); ++I)
+		{
+			AActor* A = HiddenScene[I].Get();
+			if (!A)
+				continue;
+			A->SetActorHiddenInGame(false);
+			A->SetActorEnableCollision(HiddenSceneCollided[I]);
+			if (AExponentialHeightFog* Fog = Cast<AExponentialHeightFog>(A))
+				Fog->GetComponent()->SetVisibility(true);
+		}
+		HiddenScene.Reset();
+		HiddenSceneCollided.Reset();
+		if (Backdrop.IsValid())
+			Backdrop->Destroy();
+		Backdrop.Reset();
+		return;
+	}
+	// the stage or room: every static mesh but the sky (a sphere hundreds of metres across, scaled 400 or 20000 - it stays, for
+	// the sky light's real-time capture), and the haze
+	UStaticMesh* Sphere = nullptr;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* A = *It;
+		if (A->IsHidden())
+			continue;
+		if (AStaticMeshActor* M = Cast<AStaticMeshActor>(A))
+		{
+			if (M->GetActorScale3D().GetMax() >= 100.0)
+			{
+				if (!Sphere && M->GetStaticMeshComponent())
+					Sphere = M->GetStaticMeshComponent()->GetStaticMesh();
+				continue;
+			}
+			// (and out of the camera's way: a wall it cannot see should not pull the view in)
+			HiddenScene.Add(M);
+			HiddenSceneCollided.Add(M->GetActorEnableCollision());
+			M->SetActorHiddenInGame(true);
+			M->SetActorEnableCollision(false);
+		}
+		else if (AExponentialHeightFog* Fog = Cast<AExponentialHeightFog>(A))
+		{
+			HiddenScene.Add(Fog);
+			HiddenSceneCollided.Add(Fog->GetActorEnableCollision());
+			Fog->SetActorHiddenInGame(true);
+			Fog->GetComponent()->SetVisibility(false);
+		}
+	}
+	// the backdrop: the sky's own sphere mesh (in every level, so in the package), 30 m round the people, the studio material
+	// inside it (Tools/mishi_look.py ensure_studio_material); no collision (the camera's wall check would pull the view in),
+	// no shadow, not in Lumen's scene, the distance fields or the rays - a picture behind them, nothing that lights them
+	UMaterialInterface* Studio = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mishi/Materials/M_Mishi_Studio.M_Mishi_Studio"));
+	if (!Sphere || !Studio)
+	{
+		UE_LOG(LogMishi, Warning, TEXT("only the people: %s - the scene's sky stays behind them"), !Sphere ? TEXT("no sky sphere to borrow the mesh of") : TEXT("no /Game/Mishi/Materials/M_Mishi_Studio"));
+		return;
+	}
+	const FVector Centre = Couple.IsValid() ? Couple->GetActorLocation() : FVector::ZeroVector;
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AStaticMeshActor* B = World->SpawnActor<AStaticMeshActor>(Centre, FRotator::ZeroRotator, P);
+	if (!B)
+		return;
+	UStaticMeshComponent* SC = B->GetStaticMeshComponent();
+	SC->SetMobility(EComponentMobility::Movable);
+	SC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SC->SetCastShadow(false);
+	SC->SetAffectDynamicIndirectLighting(false);
+	SC->SetAffectDistanceFieldLighting(false);
+	SC->SetVisibleInRayTracing(false);
+	SC->bVisibleInRealTimeSkyCaptures = false;
+	SC->bReceivesDecals = false;
+	SC->SetStaticMesh(Sphere);
+	SC->SetMaterial(0, Studio);
+	B->SetActorScale3D(FVector(60.0));                 // the engine's sphere is 1 m across: 60 m
+	SC->MarkRenderStateDirty();
+	Backdrop = B;
+	UE_LOG(LogMishi, Log, TEXT("only the people: %d actors hidden, a studio backdrop behind them"), HiddenScene.Num());
+}
+
 float AMishiPlayerController::Axis(const FKey& Minus1, const FKey& Minus2, const FKey& Plus1, const FKey& Plus2) const
 {
 	float V = 0.f;
@@ -722,6 +815,7 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::N)) C->SkinVersion = (C->SkinVersion + 2) % 3;        // 2 -> 1 -> 0 -> 2
 	}
 	if (WasInputKeyJustPressed(EKeys::H)) ToggleHud();
+	if (WasInputKeyJustPressed(EKeys::O)) SetSceneHidden(!bSceneHidden);       // only the people: the scene hidden, a studio behind
 	// back to the menu, where the build has one (the packaged game: Tools/package.ps1)
 	if (WasInputKeyJustPressed(EKeys::Escape)) AMishiMenuController::OpenMenu(this);
 }

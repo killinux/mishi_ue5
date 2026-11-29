@@ -457,6 +457,54 @@ def ensure_sky_map_material(masters_folder, default_tex):
     return mat
 
 
+def ensure_studio_material(masters_folder, rebuild=False):
+    """The backdrop of "only the people" (the panel's 只看人, key O; AMishiPlayerController::SetSceneHidden): a grey that gets
+    lighter upwards - darker below like a floor, lighter above like a studio's sweep - by the direction each pixel looks in.
+    Unlit, NOT Is Sky (the sky light's real-time capture keeps the scene's own sky), and x the inverse of the scene's exposure,
+    so it is the same grey in a dark room and on a bright stage.  Parameters: Top, Bottom (linear), Brightness."""
+    path = masters_folder + "/M_Mishi_Studio"
+    if eal.does_asset_exist(path):
+        if not rebuild:
+            return unreal.load_asset(path)
+        eal.delete_asset(path)
+    mat = asset_tools.create_asset("M_Mishi_Studio", masters_folder, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("two_sided", True)
+    cam = mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS, -1100, 0)
+    top = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1100, 150)
+    top.set_editor_property("parameter_name", "Top")
+    top.set_editor_property("default_value", unreal.LinearColor(0.36, 0.37, 0.39, 1.0))
+    bottom = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1100, 350)
+    bottom.set_editor_property("parameter_name", "Bottom")
+    bottom.set_editor_property("default_value", unreal.LinearColor(0.045, 0.045, 0.05, 1.0))
+    bright = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -1100, 550)
+    bright.set_editor_property("parameter_name", "Brightness")
+    bright.set_editor_property("default_value", 1.0)
+    grad = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -700, 150)
+    grad.set_editor_property("code", "float z = normalize(-ToCamera).z;\n"
+                                     "return lerp(Bottom.rgb, Top.rgb, smoothstep(-0.30, 0.70, z)) * Brightness;")
+    grad.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    grad.set_editor_property("description", "studio sweep")
+    ins = []
+    for n in ("ToCamera", "Top", "Bottom", "Brightness"):
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", n)
+        ins.append(ci)
+    grad.set_editor_property("inputs", ins)
+    mel.connect_material_expressions(cam, "", grad, "ToCamera")
+    mel.connect_material_expressions(top, "", grad, "Top")
+    mel.connect_material_expressions(bottom, "", grad, "Bottom")
+    mel.connect_material_expressions(bright, "", grad, "Brightness")
+    inv = mel.create_material_expression(mat, unreal.MaterialExpressionEyeAdaptationInverse, -450, 350)
+    mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -250, 200)
+    mel.connect_material_expressions(grad, "", mul, "A")
+    mel.connect_material_expressions(inv, "", mul, "B")
+    mel.connect_material_property(mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+    return mat
+
+
 def import_sky_map(path, folder, warn):
     """The 16-bit long-lat picture as a linear HDR texture, no mips to pick wrongly at the seam."""
     name = "T_Sky_" + os.path.splitext(os.path.basename(path))[0]
@@ -519,6 +567,7 @@ def place_environment(eas, slice_data, materials_folder, slice_folder, warn, sou
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi)
     sc.set_material(0, mi)
+    ensure_studio_material(materials_folder)       # (what the game puts behind the people when the scene is hidden)
     light = spawn(eas, unreal.SkyLight, unreal.Vector(0, 0, 300), unreal.Rotator(0, 0, 0), "SkyLight", "Mishi/Sky")
     lc = light.get_component_by_class(unreal.SkyLightComponent)
     lc.set_mobility(unreal.ComponentMobility.MOVABLE)

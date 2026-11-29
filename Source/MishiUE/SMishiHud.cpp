@@ -182,6 +182,13 @@ void SMishiHud::Construct(const FArguments& InArgs)
 			[this]() { if (AMishiCameraPawn* Cam = Owner.IsValid() ? Owner->GetCam() : nullptr) Cam->SetCloseUp((Cam->GetCloseUp() + 1) % 3); },
 			[this]() { const AMishiCameraPawn* Cam = Owner.IsValid() ? Owner->GetCam() : nullptr; return Cam && Cam->GetCloseUp() > 0; }, 100.f)
 	];
+	Bar->AddSlot().Padding(3.f)
+	[
+		// "zhi kan ren" - only the people: the stage / room hidden, a studio backdrop behind them (key O)
+		Button(MISHI_TEXT("只看人"),
+			[this]() { if (Owner.IsValid()) Owner->SetSceneHidden(!Owner->IsSceneHidden()); },
+			[this]() { return Owner.IsValid() && Owner->IsSceneHidden(); }, 76.f)
+	];
 	// what only a showcase has: the game's own camera for the skills
 	const TAttribute<EVisibility> ShowcaseOnly = TAttribute<EVisibility>::CreateLambda([this]()
 	{

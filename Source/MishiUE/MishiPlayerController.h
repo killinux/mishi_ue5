@@ -37,6 +37,15 @@ public:
 	AMishiCouple* GetCouple() const { return Couple.Get(); }
 	AMishiCameraPawn* GetCam() const;
 	void ToggleHud();
+	/** "Only the people" (user 11-29: "加一个隐藏场景只看人的按钮"; key O): the stage or room is hidden - its meshes and its
+	    haze - and a studio backdrop stands behind them, a grey that gets lighter upwards and looks the same in every scene's
+	    exposure.  Their light stays what the scene gives: the lamps stay on, and the sky light still captures the scene's
+	    own sky, which is left in place behind the backdrop (only "Is Sky" materials are in that capture, the backdrop is not). */
+	void SetSceneHidden(bool bHide);
+	bool IsSceneHidden() const { return bSceneHidden; }
+	/** The same from the console or a shot list's "cmd": MishiOnlyPeople 1 / 0. */
+	UFUNCTION(Exec)
+	void MishiOnlyPeople(int32 On = 1) { SetSceneHidden(On != 0); }
 
 protected:
 	virtual void BeginPlay() override;
@@ -49,6 +58,10 @@ private:
 	FVector2D LastCursor = FVector2D::ZeroVector;
 	bool bHadCursor = false;
 	bool bHudShown = true;
+	bool bSceneHidden = false;
+	TArray<TWeakObjectPtr<AActor>> HiddenScene;     // what "only the people" hid, to show again
+	TArray<bool> HiddenSceneCollided;               // ... and whether each had collision (the camera's wall check)
+	TWeakObjectPtr<AActor> Backdrop;
 
 	float Axis(const FKey& Minus1, const FKey& Minus2, const FKey& Plus1, const FKey& Plus2) const;
 

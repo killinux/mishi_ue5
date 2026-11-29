@@ -47,6 +47,18 @@ if (-not $SkipMenu) {
     while ((Get-Process UnrealEditor -ErrorAction SilentlyContinue) -and $n -lt 90) { Start-Sleep -Seconds 2; $n++ }
 }
 
+# DLSS in the packed game.  The project names the DLSS plugin "Optional" (it is NVIDIA's download, put in Plugins\ by
+# Tools\install_dlss.py; without it the project still opens).  A Development game from the launcher's engine drops every
+# optional plugin it was not told was built: that list is compiled into the engine's Projects module, and the launcher's
+# copy of it is Epic's own (UBT_TARGET_BUILD_PLUGINS) - the log says "Ignored optional reference to 'DLSS' plugin; plugin
+# was not built by target" and the game draws with TSR (11-29, user: "dlss这个功能现在有了么").  So while it packs, the
+# project file names the two plugins as plain (not optional) references - the copy that goes into the package - and gets
+# its own text back afterwards, also when a run before was cut off.
+$uproject = $Project
+$keep = Join-Path $Root '_work\MishiUE.uproject.before_package'
+if (Test-Path $keep) { Copy-Item $keep $uproject -Force; Remove-Item $keep -Force; Write-Host '   (the project file of a run that was cut off: put back)' }
+$dlss = Test-Path (Join-Path $Root 'Plugins\DLSS\DLSS.uplugin')
+
 if (-not $NoCook) {
     Write-Host "== BuildCookRun ($Config) -> $Out"
     $uat = Join-Path $Engine 'Engine\Build\BatchFiles\RunUAT.bat'
@@ -55,9 +67,22 @@ if (-not $NoCook) {
     # opened, a scene did not - "Failed to load package /Game/Mishi/Maps/a06_s01")
     $maps = (Get-ChildItem (Join-Path $Root 'Content\Mishi\Maps') -Filter '*.umap' | ForEach-Object { '/Game/Mishi/Maps/' + $_.BaseName }) -join '+'
     Write-Host "   levels: $maps"
-    & $uat BuildCookRun "-project=$Project" -noP4 -platform=Win64 "-clientconfig=$Config" -build -cook "-map=$maps" -stage -pak -iostore -archive `
-        "-archivedirectory=$Out" -prereqs -nocompileeditor -unattended -utf8output *> $log
-    $code = $LASTEXITCODE
+    if ($dlss) {
+        New-Item -ItemType Directory -Force (Join-Path $Root '_work') | Out-Null
+        Copy-Item $uproject $keep -Force
+        $text = [IO.File]::ReadAllText($uproject)
+        $plain = [regex]::Replace($text, '("Name":\s*"(?:DLSS|StreamlineNGXCommon)",\s*"Enabled":\s*true),\s*"Optional":\s*true', '$1')
+        [IO.File]::WriteAllText($uproject, $plain, (New-Object Text.UTF8Encoding $false))
+        Write-Host '   DLSS: packed as a plain reference (the project file is put back afterwards)'
+    }
+    try {
+        & $uat BuildCookRun "-project=$Project" -noP4 -platform=Win64 "-clientconfig=$Config" -build -cook "-map=$maps" -stage -pak -iostore -archive `
+            "-archivedirectory=$Out" -prereqs -nocompileeditor -unattended -utf8output *> $log
+        $code = $LASTEXITCODE
+    }
+    finally {
+        if (Test-Path $keep) { Copy-Item $keep $uproject -Force; Remove-Item $keep -Force }
+    }
     Get-Content $log | Select-String -Pattern 'BUILD SUCCESSFUL|BUILD FAILED|Error:|error ' | Select-Object -Last 12 | ForEach-Object { $_.Line }
     if ($code -ne 0) { Write-Host "BuildCookRun failed ($code): $log"; exit $code }
 }

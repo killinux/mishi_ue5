@@ -56,6 +56,16 @@ FX_LOOK = {
     # most opaque its particles ever are, which the bake notes) lies above this.
     "aura_knee": 1.5,
 }
+# The plain (not glowing) colour of an effect - texture x particle colour, at most 1 - is shown by the game as it is.  Here it
+# goes through the scene's exposure like everything else, and the showcase's is 2^-1.1 (mishi_look.py, cinema): what is not
+# glowing comes out at less than half the game's, and a dark colour falls into the tone curve's toe - black.  m02's black
+# liquid (11-29) is black with purple veins in the game (texture suit_Amano_2_obj04_2: black, veins about 0.45 sRGB) and was
+# pure black here; her purple droplets were dark.  "ldr" lifts that plain colour by the exposure back; the emission is
+# divided by as much, so what glows stays exactly as it was tuned.  Per slice for now: the other characters' effects were
+# looked at and passed as they are (they get it on the user's word; the number is the showcase's exposure, 2^1.1).
+FX_LOOK_SLICE = {
+    "m02_s01": {"ldr": 2.0 ** 1.1},
+}
 FLIP = "float2((%s).x, 1.0 - (%s).y)"
 # the emission colour out of UV3 (see MishiFx.cpp)
 HUE = """
@@ -411,8 +421,9 @@ def texture_roles(materials):
     return roles
 
 
-def make_instance(name, d, lookup, masters, folder, info=None, aura_alpha=None):
-    """aura_alpha: for a material only a looping action (a buff's aura) uses, the most opaque its particles ever are."""
+def make_instance(name, d, lookup, masters, folder, info=None, aura_alpha=None, ldr=1.0):
+    """aura_alpha: for a material only a looping action (a buff's aura) uses, the most opaque its particles ever are.
+    ldr: x the plain colour, the emission left as it was (FX_LOOK_SLICE)."""
     kind = kind_of(d)
     blend = blend_of(d)
     # (a screen normal map with a strength of 0 pushes nothing: the plain master)
@@ -460,7 +471,8 @@ def make_instance(name, d, lookup, masters, folder, info=None, aura_alpha=None):
             strongest = max(c.get("_Emissive", [0, 0, 0, 1])[:3]) * aura_alpha
             if strongest > 0:
                 emission = min(1.0, max(emission, FX_LOOK["aura_knee"] / strongest))
-        vector("Brightness", (FX_LOOK["brightness"], emission, 0, 0))
+        # (every master: (plain colour + emission x Brightness.y) x Brightness.x - so the emission is divided by the lift)
+        vector("Brightness", (FX_LOOK["brightness"] * ldr, emission / ldr, 0, 0))
     if kind == "master":
         scalar("SoftDistance", max(f.get("_SoftParticlesFarFadeDistance", 1.0), 0.05) * 100.0 if soft else 0.01)
         tex("BaseMap", "_BaseMap")
@@ -568,6 +580,7 @@ def step(src_dir, slice_folder, defaults, import_textures, warn, force=False):
                     elif not a.get("loop"):
                         once.add(b["material"])
     aura = {m: v for m, v in aura.items() if m not in once}
+    ldr = FX_LOOK_SLICE.get(os.path.basename(os.path.normpath(src_dir)), {}).get("ldr", 1.0)
     out, kinds = [], {}
     for name, d in sorted(materials.items()):
         shader = d.get("shader") or ""
@@ -580,10 +593,11 @@ def step(src_dir, slice_folder, defaults, import_textures, warn, force=False):
                 kinds["character"] = kinds.get("character", 0) + 1
                 continue
             warn("effects: %s is a character's material and its instance is not there - drawn with an effect master" % name)
-        mi, kind = make_instance(name, d, lookup, masters, folder, info, aura.get(name))
+        mi, kind = make_instance(name, d, lookup, masters, folder, info, aura.get(name), ldr)
         out.append(mi)
         kinds[kind] = kinds.get(kind, 0) + 1
-    log("effects: %d textures (%d imported), %d material instances %s%s" % (len(lookup), imported, len(out), kinds,
+    log("effects: %d textures (%d imported), %d material instances %s%s%s" % (len(lookup), imported, len(out), kinds,
+        "" if ldr == 1.0 else "; plain colour x %.2f (FX_LOOK_SLICE)" % ldr,
         ("; an aura's: " + ", ".join("%s (particles up to %.3f opaque)" % (m, v) for m, v in sorted(aura.items()))) if aura else ""))
     return out
 

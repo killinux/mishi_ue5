@@ -467,7 +467,10 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	if (bFollow && !bClose && !bTargetOverride && !bPoseOverride && Her && Her->GetBoneIndex(FollowBone) != INDEX_NONE)
 	{
 		FVector Want = Her->GetBoneLocation(FollowBone) - C->Home().GetLocation() - FVector(0.0, 0.0, FollowHeight);
-		Want.Z *= 0.5;                                  // a leap lifts the view half as far
+		// a leap lifts the view half as far; a dive does not take it under the floor: m02 sinks into her black liquid in
+		// skills 1 and 2 (hips metres below the stage) and the view went down after her - all it showed was the underside of
+		// the liquid on the ground and the sky sphere's clouds below the stage (11-29).  Hips on the floor is as low as it goes.
+		Want.Z = FMath::Max(Want.Z, -double(FollowHeight)) * 0.5;
 		Want *= FMath::SmoothStep(12.0, 40.0, Want.Size());
 		const float K = DeltaSeconds > 0.f && !bCut && FollowEase > 0.f ? 1.f - FMath::Exp(-DeltaSeconds / FollowEase) : 1.f;
 		Follow = FMath::Lerp(Follow, Want, K);

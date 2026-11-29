@@ -490,7 +490,14 @@ python tools\roe_showcase.py a06                                                
     `mishi_fx.py` 让这样的批次直接用角色自己的材质实例（高模的那个），所以触手是有光照、有高光的黑色液体。
   - 游戏的 `Particles/Unlit` 着色器不用 `_Emissive`（材质里残留着别的着色器的值）：原来照加，她的水滴成了实心的橙红
     圆片；现在只有开了 `_EMISSION` 才用 `_EmissionColor`（审音者也有一个材质受影响，重新导入特效后生效）。
-  - 还没解决：黑色液体在我们这里是纯黑，Unity 里按游戏着色器是深紫；技能 1 / 2 有一块大的暗色紫纹平面（溶解没有生效）。
+  - **黑色液体是纯黑**（11-29 用户："继续修吧"）：她的液体贴图本身就是黑底配紫色纹路（`suit_Amano_2_obj04_2`：大半接近 0，
+    纹路约 0.45 sRGB），紫色水珠也是暗紫。游戏把特效不发光的那部分颜色（贴图 × 粒子颜色）原样显示；我们这里它和整个场景
+    一样过曝光，展示场景的曝光是 2^-1.1，暗色再落进色调曲线的趾部，就成了纯黑。`mishi_fx.FX_LOOK_SLICE` 给 m02 的特效把
+    这部分颜色乘回 2^1.1，发光部分同时除回去（所以已经调好的发光不变）。现在是带纹路的深紫（比 Unity 的参考图暗一些、偏蓝
+    一点：那张图没有色调曲线，"电影"画风的暗部也偏冷）。其他角色的特效没动，要统一时把她们的场景名加进同一个表、重新导入特效。
+  - **技能 1 / 2 的"紫纹平面"**不是材质的问题：这两招她会潜进黑液，胯部沉到舞台下面几米，自由镜头跟着她的胯也下去了 ——
+    看到的是地上那片黑液贴片的背面，和天空球在舞台下面的云。现在镜头跟随的高度最低到"胯贴地"（`MishiCameraPawn.cpp`），
+    镜头留在舞台上，看着她潜下去的那滩液体。
 - **露妃 · 皎绫丽装（g08，11-29 用户："再做个rouffe的皎绫丽装吧"，从水系招式调研里挑的；`suit_Luf_8`）**：同样从游戏还原。
   她的"互动 1"片段在游戏里叫 `reac_t01`（`CLIP_ALIASES` 也认它）。技能 2 "汹涌水幕"的时间线 8.2 秒，但看得见的水只有
   0.75 秒脚下的水花和 0.9 – 1.9 秒敌人那边（她前方 6 m）悬在半空的水幕和水球。
@@ -525,6 +532,11 @@ python tools\roe_showcase.py a06                                                
 UR 的服装（g04、g05、a06，a08 没有）还有第十个"UR 姿态"（片段 `idle_ur01`）。一次性动作播完回到
 站姿或展示姿势；"自动"按一张表轮流播。`slice.json` 的 `kind` 是 `showcase`，没有男性，阶段就是按钮。
 
+**只看人**（面板"只看人"、键 `O`、控制台 / 机位表 `cmd`：`MishiOnlyPeople 1 / 0`；11-29 用户："加一个隐藏场景只看人的按钮"）：
+场地或房间的模型和雾都藏起来（也不再挡镜头），身后换成摄影棚式的灰色背景（`/Game/Mishi/Materials/M_Mishi_Studio`，
+下暗上亮，乘了曝光的倒数，所以哪个场景里都是同一种灰）。人身上的光不变：灯都开着，天空球留在背景后面，
+天光照旧实时采它（背景不是 "Is Sky"，不进那次采集）。蜜室里一样能用（床也藏起来了）。再按一次全部回来。
+
 **时间线**：游戏每个技能是一条 Timeline。`make_showcase.py` 把它变成每个部位的 cues，`AMishiCouple::FireCues` 到点执行：
 
 | cue | 做什么 |
@@ -540,7 +552,8 @@ UR 的服装（g04、g05、a06，a08 没有）还有第十个"UR 姿态"（片�
 大招的 3.2–3.8 秒）。所以从正面的自由镜头看，这几个定格是背影；影片和定格图的机位是按每个姿势的朝向摆的。
 技能 1 里巨剑会分成两把，技能 2 把剑扔出去再接住 —— 武器骨骼 `Point007_L/R` 直接挂在根上，自己有动作。
 
-**自由镜头跟人**：轨道中心跟着她的胯（`Bip001`）走，水平全跟、起跳只跟一半、原地晃动不跟，滞后 0.22 秒。
+**自由镜头跟人**：轨道中心跟着她的胯（`Bip001`）走，水平全跟、起跳只跟一半、原地晃动不跟，滞后 0.22 秒；
+往下最多跟到"胯贴地"（m02 潜进黑液时胯在舞台下几米，镜头原来跟到了地板下面）。
 近景的清晰纵深放宽到 36 cm（一块肩甲从前沿到后沿都清楚）。
 
 **一个动作的多机位影片**（11-28 用户："审音者的大招，多个角度帮我做个视频"；11-29 看过第一版："看看效果还有哪些可优化的" → "全做"。
@@ -784,6 +797,10 @@ powershell -File Tools\ue.ps1 shots -Slice a08_s01 -Tag x -Upscale tsr          
 ```
 
 - 插件放在 `Plugins/`（**不进仓库**：NVIDIA 的二进制，按它的 RTX SDK 许可分发），`MishiUE.uproject` 里标成可选：没装照常编译运行，只有 TSR。
+- **打包的 exe 里也是 DLSS**（11-29 用户："dlss这个功能现在有了么"）：第一版 exe 其实是 TSR —— 启动日志
+  "Ignored optional reference to 'DLSS' plugin; plugin was not built by target"。Development 版的游戏会丢掉"没登记为已编译"
+  的可选插件，而这张登记表编在引擎的 Projects 模块里，启动器装的引擎用的是 Epic 自己编好的那份（不知道我们的插件）。
+  所以 `package.ps1` 打包期间把工程文件里这两个插件临时写成普通引用（进包的就是这份），打完把原文放回（上次中断留下的也会放回）。
 - 游戏模块不依赖插件的模块：按名字找它 Blueprint 库的静态函数（`QueryDLSSSupport` / `EnableDLSS` / `EnableDLSSRR`）来调用，
   分辨率档位就是 `r.ScreenPercentage`。`EnableDLSSRR` 自己知道要关掉哪些 Lumen 的降噪（并在关闭时恢复）。
 - `Config/DefaultEngine.ini`：`bAllowOTAUpdate=False`（不从应用里联网取新模型）、`bShowDLSSSDebugOnScreenMessages=False`（画面里不出调试字）。
@@ -1025,6 +1042,7 @@ powershell -File Tools\package.ps1 -SkipMenu -NoCook # 只把特效数据重新�
 - 打包时 `package.ps1` 把 `Content\Mishi\Maps` 下每个关卡都列进 `-map=`：只靠 `DirectoriesToAlwaysCook=/Game/Mishi`，
   关卡里的资源都进了包，关卡本身却没有（菜单能开，点进场景报 "Failed to load package"）。`Config\DefaultGame.ini` 里
   `bUseZenStore=False`：用 Zen 存储时烘焙成功、收集文件那一步连不上 ZenServer。
+- 装了 DLSS 插件时，打包期间工程文件里的 DLSS 临时不是"可选"（见"画质选项"）：否则 exe 只有 TSR。打完自动恢复原文。
 - 运行时唯一要从磁盘读的是各场景烘焙好的特效（`Import\<场景>\fx\fx_index.json` + `fx_*.bin`）：`package.ps1` 打完包后
   把它们拷到 `out\package\Windows\MishiUE\Import\...`。
 - `Config\DefaultEngine.ini` 的 `GameDefaultMap` 现在是菜单；`ue.ps1 play -Slice ...` 照旧直接打开那个场景。
