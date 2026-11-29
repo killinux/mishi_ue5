@@ -11,6 +11,7 @@
     --height 1080    the picture's height (720, 1080, 1440, 2160; 16:9)
     --no-captions    without the view's name in the corner (the film as recorded: out\\<slice>_tour_<tag>.mp4)
     --no-open        do not open the film when it is done
+    --name 汹涌水幕   what the action is called in the title and the file name (default: its button's name, 技能 2)
     --yes            do not ask when the graphics card is busy
 
 What it does: the storyboard (Tools/make_angles_tour.py: the action once from every view, a stance before and after),
@@ -23,6 +24,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -77,6 +79,7 @@ def main():
     ap.add_argument("--no-captions", action="store_true")
     ap.add_argument("--no-open", action="store_true")
     ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--name", default="", help="the action's name in the title and the file name")
     a = ap.parse_args()
     try:
         sys.stdout.reconfigure(line_buffering=True)        # what this says and what the tools it runs say, in their order
@@ -111,6 +114,8 @@ def main():
                 print("  %d  %-7s %s（%.1f 秒）" % (k + 1, trig, label, seconds))
             act = acts[ask("选哪个动作（数字，回车 = %s）：" % acts[default][1], len(acts), default)]
     trig, label, _ = act
+    if a.name:
+        label = a.name
 
     height = 540 if a.preview else a.height
     width = height * 16 // 9
@@ -142,7 +147,10 @@ def main():
                             "-Shots", board, "-Tag", tag, "-ResX", str(width), "-ResY", str(height), "-Fps", str(a.fps), "-Lufs", "-16"])
     if not os.path.isfile(raw) or os.path.getsize(raw) < 100000:
         sys.exit("没有录出来（ue.ps1 退出码 %d）：看 Saved\\Logs 里最新的日志" % code)
-    timeline = os.path.join(ROOT, "Saved", "MishiTour", name, "timeline.json")
+    # (the next recording of this slice writes over Saved\MishiTour\<slice>: a copy beside the film keeps its timeline -
+    # its captions can be made again from it)
+    timeline = os.path.splitext(raw)[0] + ".timeline.json"
+    shutil.copyfile(os.path.join(ROOT, "Saved", "MishiTour", name, "timeline.json"), timeline)
     film = raw
     if not a.no_captions:
         suit = title.split("·")[-1].strip()

@@ -55,7 +55,9 @@ ANGLES = [
     ("orbit", "环绕", {"yaw": 250, "y": 0.5, "zoom": 1.25, "sweep": -290}),
 ]
 # What a slice's own outfit, weapon or place asks for instead of the default view of that name ({} entries replace the view;
-# None drops the pass).  Looked at in a preview film of that slice.
+# None drops the pass).  Looked at in a preview film of that slice.  "<slice>/<action>" holds what one action asks for on
+# top of that (a skill whose effect stands six metres ahead of her wants views that hold both); a name that is not one of
+# ANGLES' is a pass of its own, put in before the orbit, its caption from its "label".
 OWN = {
     "a06_s01": {
         # over the guqin from her front-left: her hands on the strings (from straight ahead its side filled the lower half)
@@ -79,6 +81,20 @@ OWN = {
         # edge fading right before the lens (the whole picture soft for eight frames at 4.0 s)
         "left": {"yaw": 285, "y": 0.45, "zoom": 1.05},
     },
+    # Rouffe's 汹涌水幕 (skill 2): water splashes at her feet at 0.75 s, and at 0.9 s a curtain and a ball of water rise at the
+    # enemies, six metres ahead of her, for about a second.  Views round the point half way (3 m ahead) hold both; the stage's
+    # edges are four metres to either side of her, so not from the side.
+    "g08_s01/skill2": {
+        "front_wide": {"bone": "Bip001", "offset": [0, 300, 0], "yaw": 35, "y": 0.5, "zoom": 2.0, "band": 80},
+        # (from 70 the curtain stood at the picture's right edge, near the lens and soft; from 55 at 2.2 the lens was at the
+        # stage's right edge, a post fading before it; from 45 at 1.9 it is three metres to her right)
+        "front_right": {"bone": "Bip001", "offset": [0, 300, 0], "yaw": 45, "y": 0.4, "zoom": 1.9, "band": 80},
+        "back": {"bone": "Bip001", "offset": [0, 300, 0], "yaw": 195, "y": 0.55, "zoom": 1.8, "ev": 0.8, "band": 80},
+        # (no "high" of its own: the curtain and the ball hang in the air at the enemies - a view from above, from wherever,
+        # had them cut by an edge or above the picture; the default high view holds her and the splashes at her feet)
+        # the game's own camera for the skill (its first two seconds), behind her as the game shows it
+        "game_cam": {"label": "游戏里的技能镜头", "skill_cam": True, "yaw": 195, "y": 0.5, "zoom": 1.3, "ev": 0.8},
+    },
 }
 OPEN = {"yaw": 330, "y": 0.25, "zoom": 1.0, "drift": 4.0}      # the stance the film opens on (and what sets the stance)
 OPEN_SECONDS = 1.2
@@ -97,6 +113,18 @@ def actions(s):
         if p["trigger"] in ACTIONS and part:
             out.append((p["trigger"], p.get("label") or p["trigger"], part["duration"] * part["exit_time"] / max(part["speed"], 1e-6) + part["blend"]))
     return out
+
+
+def effect_seconds(slice_dir, s, part):
+    """How long the baked effect of a part plays (fx/fx.json), 0 when it has none.  The part's cues name it:
+    {"kind": "fx", "action": "skill3"}."""
+    name = next((c.get("action") for c in (s.get("cues") or {}).get(part, []) if c.get("kind") == "fx"), None)
+    path = os.path.join(slice_dir, "fx", "fx.json")
+    if not name or not os.path.isfile(path):
+        return 0.0
+    with open(path, encoding="utf-8") as f:
+        fx = json.load(f)
+    return float(next((a.get("duration", 0.0) for a in fx.get("actions", []) if a.get("name") == name), 0.0))
 
 
 def board_path(slice_dir, action="skill3"):
@@ -127,8 +155,21 @@ def write(slice_dir, action="skill3", out=None, only=None):
     phase = triggers.index(action)
     part = next(p for p in s["parts"] if p["phase"] == phase and not p["loop"])
     length = part["duration"] * part["exit_time"] / max(part["speed"], 1e-6) + part["blend"]
-    own = OWN.get(os.path.basename(d), {})
-    angles = [(n, label, own.get(n, view)) for n, label, view in ANGLES if own.get(n, view) is not None and (not only or n in only)]
+    own = dict(OWN.get(os.path.basename(d), {}))
+    own.update(OWN.get("%s/%s" % (os.path.basename(d), action), {}))
+    # "_length": seconds a pass of this action runs, the stance before and after not counted - an effect that goes on after
+    # her clip (a water curtain standing at the enemies while she is back in her stance) wants it.  Not by default: a baked
+    # effect runs as long as the game's whole timeline of the skill (a08's ultimate 9 s against her 5.1 s clip), most of it
+    # an empty stage.  effect_seconds() says how long the effect is.
+    if own.get("_length"):
+        length = float(own["_length"])
+    own = {k: v for k, v in own.items() if not k.startswith("_")}
+    known = {n for n, _, _ in ANGLES}
+    extra = [(n, (v or {}).get("label", n), {k: x for k, x in (v or {}).items() if k != "label"}) for n, v in own.items() if n not in known and v]
+    base = [(n, label, own.get(n, view)) for n, label, view in ANGLES]
+    at = next((i for i, (n, _, _) in enumerate(base) if n == "orbit"), len(base))
+    base[at:at] = extra
+    angles = [(n, label, view) for n, label, view in base if view is not None and (not only or n in only)]
     shots = []
     if "stance" in triggers:
         shots.append(dict({"name": "open", "label": "", "phase": triggers.index("stance"), "seconds": OPEN_SECONDS, "cmd": "r.ExposureOffset 0"}, **OPEN))

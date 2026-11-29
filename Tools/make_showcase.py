@@ -30,7 +30,8 @@ import mishi_fbx  # noqa: E402
 import mishi_sky  # noqa: E402
 
 # the buttons, in order: (trigger, label, part, what follows a one-shot, seconds the auto mode stays when the part loops)
-CLIP_ALIASES = {"react_01": ("recat_01",), "react_02": ("recat_02",)}     # the game's own misspellings of a clip's name
+# the game's own misspellings of a clip's name (Lynn j08: recat_01 / recat_02; Rouffe g08: reac_t01)
+CLIP_ALIASES = {"react_01": ("recat_01", "reac_t01"), "react_02": ("recat_02",)}
 ACTIONS = [
     ("stance", "战斗站姿", "idle_01", None, (3.0, 4.0)),          # battle stance
     ("show", "展示", "idle_02", None, (5.0, 5.0)),                          # showcase idle
@@ -47,7 +48,9 @@ ACTIONS = [
 # what the panel calls her: the heroine and the suit's name in the game (BattleSuitName: suit_Ines_8, suit_Ines_6, suit_Luf_5)
 TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审音者（a06）", "g05": "露妃 · 丰收圣女（g05）",
           # (the game's BattleSuitName: suit_Lynn_8_name = 赤血霸王 / Crimson Overlord; Lynn's models are the j ones)
-          "j08": "琳恩 · 赤血霸王（j08）"}
+          "j08": "琳恩 · 赤血霸王（j08）",
+          # suit_Luf_8_name = 皎绫丽装; her water skill (汹涌水幕) is skill 2
+          "g08": "露妃 · 皎绫丽装（g08）"}
 # the skill sheet's actions that drive each part
 SHEET_ACTION = {"skill_01": "skill1", "skill_02": "skill2", "skill_03": "skill3", "hurt": "hurt", "die": "die"}
 # The unit's looping buff timeline - the "ur" aura of an ultra-rare suit: flames and sparks round her, FX_H_demonize_ur on the
