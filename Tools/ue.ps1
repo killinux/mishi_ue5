@@ -5,6 +5,8 @@
 #   powershell -File Tools\ue.ps1 import [-Slice eros15_07] [-Force]
 #   powershell -File Tools\ue.ps1 play   [-Slice eros15_07]
 #   powershell -File Tools\ue.ps1 tour   [-Slice eros15_07] [-Shots <file>] [-Tag <x>]   (Tools\tour.json frame by frame -> out\<slice>_tour.mp4, with sound)
+#                                        [-Fps 60]  frames a second of the scene (30; the clips and the baked effects are 60: an action film wants them all)
+#                                        [-Lufs -16]  the sound track brought to this loudness (as mixed: about -21, the game's own levels)
 #   powershell -File Tools\ue.ps1 shots  [-Slice eros15_07] [-Shots <file>] [-Tag <x>]   (look-dev stills -> Saved\MishiShots\<slice>_<tag>)
 #   powershell -File Tools\ue.ps1 stills [-Slice eros15_07] [-Shots <file>] [-Tag <x>]   (path-traced stills: Tools\shots_stills.json -> out\stills\<slice>, 2560x1440 offscreen)
 #   powershell -File Tools\ue.ps1 bench  [-Slice eros15_07] [-ResX 1920 -ResY 1080]      (the frame rate of every upscaler: Tools\shots_bench.json, offscreen)
@@ -22,7 +24,9 @@ param(
     [int]$ResY = 900,
     [switch]$KeepFrames,
     [ValidateSet('', 'tsr', 'dlaa', 'quality', 'balanced', 'performance')] [string]$Upscale = '',
-    [switch]$RR
+    [switch]$RR,
+    [ValidateRange(10, 120)] [int]$Fps = 30,
+    [double]$Lufs = 0
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -155,17 +159,20 @@ switch ($Do) {
         if (-not $Shots) { $Shots = Get-ShotList 'tour' 'tour.json' }
         $frames = Join-Path $Root "Saved\MishiTour\$Slice"
         if (Test-Path $frames) { Remove-Item -Recurse -Force $frames }
-        $code = Invoke-Editor "`"$Project`" /Game/Mishi/Maps/$Slice -game -RenderOffscreen -ForceRes -ResX=$ResX -ResY=$ResY -benchmark -fps=30 $Capture -MishiTour -MishiShots=`"$Shots`" -MishiShotsDir=`"$frames`" -nosound -nosplash -unattended$Picture" 'tour'
+        $code = Invoke-Editor "`"$Project`" /Game/Mishi/Maps/$Slice -game -RenderOffscreen -ForceRes -ResX=$ResX -ResY=$ResY -benchmark -fps=$Fps $Capture -MishiTour -MishiShots=`"$Shots`" -MishiShotsDir=`"$frames`" -nosound -nosplash -unattended$Picture" 'tour'
         $out = Join-Path $Root 'out'
         New-Item -ItemType Directory -Force $out | Out-Null
         $mp4 = Join-Path $out "${Slice}_tour$(if ($Tag) { '_' + $Tag }).mp4"
         $pattern = Join-Path $frames 'frame_%05d.bmp'
         $track = Join-Path $frames 'tour.m4a'
-        & python (Join-Path $Root 'Tools\tour_audio.py') --frames $frames --slice (Join-Path $Root "Import\$Slice") --out $track --ffmpeg $Ffmpeg
+        # (the frame rate is in timeline.json; the storyboard may silence the voice in some of its shots: "voice": false)
+        $sound = @('--frames', $frames, '--slice', (Join-Path $Root "Import\$Slice"), '--out', $track, '--ffmpeg', $Ffmpeg, '--fps', $Fps, '--shots', $Shots)
+        if ($Lufs -ne 0) { $sound += @('--lufs', $Lufs) }
+        & python (Join-Path $Root 'Tools\tour_audio.py') @sound
         if ($LASTEXITCODE -eq 0 -and (Test-Path $track)) {
-            & $Ffmpeg -y -loglevel error -framerate 30 -i $pattern -i $track -c:v libx264 -pix_fmt yuv420p -crf 16 -preset slow -c:a copy -shortest -movflags +faststart $mp4
+            & $Ffmpeg -y -loglevel error -framerate $Fps -i $pattern -i $track -c:v libx264 -pix_fmt yuv420p -crf 16 -preset slow -c:a copy -shortest -movflags +faststart $mp4
         } else {
-            & $Ffmpeg -y -loglevel error -framerate 30 -i $pattern -c:v libx264 -pix_fmt yuv420p -crf 16 -preset slow -movflags +faststart $mp4
+            & $Ffmpeg -y -loglevel error -framerate $Fps -i $pattern -c:v libx264 -pix_fmt yuv420p -crf 16 -preset slow -movflags +faststart $mp4
         }
         $count = (Get-ChildItem $frames -Filter 'frame_*.bmp').Count
         Write-Host "tour -> $mp4 ($count frames)"

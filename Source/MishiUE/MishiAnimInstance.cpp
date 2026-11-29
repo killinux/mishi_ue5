@@ -1,11 +1,17 @@
 #include "MishiAnimInstance.h"
+#include "MishiUE.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
 #include "AnimationRuntime.h"
 
 // mishi.SpringColliders 1: the bone cloth's colliders drawn over the body (green wire spheres, a capsule as its two ends and
 // its axis) - to see that a fitted buttock or thigh stands where the skin is (a shot's "cmd" can set it)
-static TAutoConsoleVariable<int32> CVarMishiSpringColliders(TEXT("mishi.SpringColliders"), 0, TEXT("1: draw the bone cloth's colliders"));
+// 2: the colliders and the cloth's own particles and bones, on top of everything (through the body and the dress): where the
+// cloth stands against what it lies on.  Neither shows in a shot with "hold": a held scene draws no new frame of them.
+static TAutoConsoleVariable<int32> CVarMishiSpringColliders(TEXT("mishi.SpringColliders"), 0,
+	TEXT("1: draw the bone cloth's colliders; 2: them and the cloth's particles, on top of everything"));
+// mishi.SpringDump <a number it did not have>: the cloth's state goes to the log once (FMishiSprings::Describe)
+static TAutoConsoleVariable<int32> CVarMishiSpringDump(TEXT("mishi.SpringDump"), 0, TEXT("a number it did not have: the bone cloth's state to the log, once"));
 
 namespace
 {
@@ -48,21 +54,42 @@ bool FMishiAnimProxy::Evaluate(FPoseContext& Output)
 		else
 			Springs.Reset();
 #if ENABLE_ANIM_DRAW_DEBUG
-		if (bSpringsOn && CVarMishiSpringColliders.GetValueOnAnyThread() > 0)
+		const int32 Draw = CVarMishiSpringColliders.GetValueOnAnyThread();
+		if (bSpringsOn && Draw > 0)
 		{
+			const ESceneDepthPriorityGroup Depth = Draw > 1 ? SDPG_Foreground : SDPG_World;
 			TArray<FMishiSprings::FColliderShape> Shapes;
 			Springs.ColliderShapes(Shapes);
 			for (const FMishiSprings::FColliderShape& Shape : Shapes)
 			{
-				AnimDrawDebugSphere(Shape.A, Shape.RA, 16, FColor::Green, false, -1.f, 0.f);
+				AnimDrawDebugSphere(Shape.A, Shape.RA, 16, FColor::Green, false, -1.f, 0.f, Depth);
 				if (!Shape.bSphere)
 				{
-					AnimDrawDebugSphere(Shape.B, Shape.RB, 16, FColor::Green, false, -1.f, 0.f);
-					AnimDrawDebugLine(Shape.A, Shape.B, FColor::Green, false, -1.f, 0.f);
+					AnimDrawDebugSphere(Shape.B, Shape.RB, 16, FColor::Green, false, -1.f, 0.f, Depth);
+					AnimDrawDebugLine(Shape.A, Shape.B, FColor::Green, false, -1.f, 0.f, Depth);
 				}
+			}
+			if (Draw > 1)
+			{
+				static const FColor Colors[] = {FColor::Yellow, FColor::Cyan, FColor::Magenta, FColor::Orange, FColor::White, FColor::Blue};
+				TArray<FMishiSprings::FChainShape> Cloth;
+				Springs.ChainShapes(Cloth);
+				for (int32 K = 0; K < Cloth.Num(); ++K)
+					for (int32 I = 1; I < Cloth[K].Points.Num(); ++I)
+					{
+						AnimDrawDebugSphere(Cloth[K].Points[I], Cloth[K].Radius, 8, Colors[K % UE_ARRAY_COUNT(Colors)], false, -1.f, 0.f, Depth);
+						AnimDrawDebugLine(Cloth[K].Points[I - 1], Cloth[K].Points[I], Colors[K % UE_ARRAY_COUNT(Colors)], false, -1.f, 0.5f, Depth);
+					}
 			}
 		}
 #endif
+		static int32 LastDump = 0;          // (one body has cloth)
+		const int32 Dump = CVarMishiSpringDump.GetValueOnAnyThread();
+		if (bSpringsOn && Dump != LastDump)
+		{
+			LastDump = Dump;
+			UE_LOG(LogMishi, Log, TEXT("springs %d:\n%s"), Dump, *Springs.Describe());
+		}
 	}
 	return true;
 }

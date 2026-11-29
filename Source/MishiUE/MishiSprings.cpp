@@ -107,6 +107,7 @@ void FMishiSprings::Build(const FCompactPose& Pose, const FBoneContainer& Bones)
 		C.Set = SetOf[I];
 		C.Anchor = Parent;
 		C.Phase = 1.7f * float(Serial++);
+		C.Root = Bones.GetReferenceSkeleton().GetBoneName(Bones.MakeMeshPoseIndex(FCompactPoseBoneIndex(I)).GetInt());
 		TArray<float> Lengths;
 		for (int32 At = I; At != INDEX_NONE;)
 		{
@@ -161,6 +162,43 @@ void FMishiSprings::Build(const FCompactPose& Pose, const FBoneContainer& Bones)
 			A->Init(FVector::ZeroVector, M);
 		for (TArray<FQuat>* A : {&C.RB, &C.Rot, &C.D})
 			A->Init(FQuat::Identity, M);
+		C.CutMax.Init(0.f, M);
+		C.CutLimit.Init(0.f, M);
+	}
+	// panels: each chain with the nearest other one of its set (as many bones, roots nearer than the set's gap)
+	auto Place = [&Pose, &Bones](FCompactPoseBoneIndex Index)
+	{
+		FTransform T = Pose[Index];
+		for (FCompactPoseBoneIndex P = Bones.GetParentBoneIndex(Index); P.GetInt() != INDEX_NONE; P = Bones.GetParentBoneIndex(P))
+			T = T * Pose[P];
+		return T.GetLocation();
+	};
+	Links.Reset();
+	for (int32 A = 0; A < Chains.Num(); ++A)
+	{
+		const float Gap = Setup.Sets[Chains[A].Set].S.PanelGap * 100.f;
+		if (Gap <= 0.f)
+			continue;
+		const FVector At = Place(Chains[A].Bones[0]);
+		int32 Best = INDEX_NONE;
+		double BestGap = Gap;
+		for (int32 B = 0; B < Chains.Num(); ++B)
+		{
+			if (B == A || Chains[B].Set != Chains[A].Set || Chains[B].Bones.Num() != Chains[A].Bones.Num())
+				continue;
+			const double D = (Place(Chains[B].Bones[0]) - At).Size();
+			if (D < BestGap)
+			{
+				BestGap = D;
+				Best = B;
+			}
+		}
+		if (Best != INDEX_NONE && !Links.ContainsByPredicate([A, Best](const FLink& L) { return (L.A == A && L.B == Best) || (L.A == Best && L.B == A); }))
+		{
+			FLink& L = Links.AddDefaulted_GetRef();
+			L.A = A;
+			L.B = Best;
+		}
 	}
 }
 
@@ -291,6 +329,7 @@ void FMishiSprings::Simulate(FChain& C, float Dt, float WPrev, float W, float Fl
 				C.X[I] = NX;
 				Dir = D2;
 			}
+			C.CutLimit[I] = FMath::Max(0.f, FMath::RadiansToDegrees(float(FMath::Acos(FMath::Clamp(FVector::DotProduct(C.G[I], Dir), -1.0, 1.0))) - C.Limit[I]));
 			Dir = Within(C.G[I], Dir, C.Limit[I]);
 			C.X[I] = C.Head[I] + Dir * L;
 			// the body: the leg carries the cloth along, it does not bat it away - most of the push does not become speed
@@ -310,6 +349,7 @@ void FMishiSprings::Simulate(FChain& C, float Dt, float WPrev, float W, float Fl
 			if (C.MaxDistance[I] > 0.f)
 			{
 				const FVector Off = C.X[I] - TB[I];
+				C.CutMax[I] = FMath::Max(0.f, float(Off.Size()) - C.MaxDistance[I]);
 				if (Off.Size() > C.MaxDistance[I])
 				{
 					const FVector To = TB[I] + Off.GetSafeNormal() * C.MaxDistance[I];
@@ -365,11 +405,154 @@ void FMishiSprings::Simulate(FChain& C, float Dt, float WPrev, float W, float Fl
 		C.XOld = C.X;
 }
 
+void FMishiSprings::Frames(FChain& C, float W)
+{
+	// from the root: every bone its own length again, and its frame swung onto where its tail now is
+	for (int32 I = 0; I < C.Bones.Num(); ++I)
+	{
+		const FVector HB = FMath::Lerp(C.HBPrev[I], C.HB[I], W);
+		const FVector TB = FMath::Lerp(C.TBPrev[I], C.TB[I], W);
+		const FVector D0 = (TB - HB).GetSafeNormal(1e-8, FVector(0, 0, -1));
+		const float L = float((TB - HB).Size());
+		C.D[I] = I == 0 ? FQuat::Identity : C.Rot[I - 1] * C.RB[I - 1].Inverse();
+		C.Head[I] = I == 0 ? HB : C.X[I - 1];
+		C.G[I] = C.D[I].RotateVector(D0).GetSafeNormal(1e-8, D0);
+		const FVector Sim = (C.X[I] - C.Head[I]).GetSafeNormal(1e-8, C.G[I]);
+		C.X[I] = C.Head[I] + Sim * L;
+		C.Rot[I] = FQuat::FindBetweenNormals(C.G[I], Sim) * C.D[I] * C.RB[I];
+	}
+}
+
+void FMishiSprings::Between(FChain& A, FChain& B, float W)
+{
+	// The cloth between the two chains: the middle of every rung (the two particles of a depth) and of every cell (two rungs).
+	// What a collider pushes out there takes the particles round it along by as much - and, as with a particle's own push,
+	// most of the move does not become speed.  The cloth itself is nearer the body than a bone's particle is held: half the
+	// radius (with the whole one the top of a panel that lies on the belly would be lifted off it at rest).
+	const FMishiSpringSettings& S = Setup.Sets[A.Set].S;
+	const float Radius = S.Radius * 50.f;
+	const int32 N = FMath::Min(A.X.Num(), B.X.Num());
+	const FVector HeadA = FMath::Lerp(A.HBPrev[0], A.HB[0], W), HeadB = FMath::Lerp(B.HBPrev[0], B.HB[0], W);
+	auto Shift = [&S](FChain& C, int32 I, const FVector& By)
+	{
+		C.XOld[I] += By * S.PushAttenuation;
+		C.X[I] += By;
+	};
+	bool bAny = false;
+	for (int32 Round = 0; Round < 2; ++Round)
+		for (int32 I = 0; I < N; ++I)
+		{
+			bool bHit = false;
+			const FVector Mid = (A.X[I] + B.X[I]) * 0.5;
+			FVector By = Push(A, Mid, Radius, bHit) - Mid;
+			if (bHit)
+			{
+				Shift(A, I, By);
+				Shift(B, I, By);
+				bAny = true;
+			}
+			const FVector Cell = ((I ? A.X[I - 1] : HeadA) + (I ? B.X[I - 1] : HeadB) + A.X[I] + B.X[I]) * 0.25;
+			By = Push(A, Cell, Radius, bHit) - Cell;
+			if (bHit)
+			{
+				// (the first cell's upper corners are the roots' heads, fastened: its lower two take all of it)
+				if (I > 0)
+				{
+					Shift(A, I - 1, By);
+					Shift(B, I - 1, By);
+					Shift(A, I, By);
+					Shift(B, I, By);
+				}
+				else
+				{
+					Shift(A, I, By * 2.0);
+					Shift(B, I, By * 2.0);
+				}
+				bAny = true;
+			}
+		}
+	if (bAny)
+	{
+		Frames(A, W);
+		Frames(B, W);
+	}
+}
+
 void FMishiSprings::ColliderShapes(TArray<FColliderShape>& Out) const
 {
 	for (int32 K = 0; K < Capsules.Num(); ++K)
 		if (Capsules[K].bValid)
 			Out.Add({Capsules[K].PA, Capsules[K].PB, Setup.Colliders[K].RA, Setup.Colliders[K].RB, Capsules[K].B.GetInt() == INDEX_NONE});
+}
+
+void FMishiSprings::ChainShapes(TArray<FChainShape>& Out) const
+{
+	for (const FChain& C : Chains)
+	{
+		if (C.X.Num() == 0)
+			continue;
+		FChainShape& S = Out.AddDefaulted_GetRef();
+		S.Radius = Setup.Sets[C.Set].S.Radius * 100.f;
+		S.Points.Add(C.HB[0]);
+		S.Points.Append(C.X);
+	}
+}
+
+float FMishiSprings::Clearance(const FChain& C, const FVector& P, float Radius, int32& Which, FVector* Away) const
+{
+	float Best = 1e6f;
+	Which = INDEX_NONE;
+	for (int32 Index : C.Capsules)
+	{
+		const FCapsule& Cap = Capsules[Index];
+		const FMishiSpringCollider& Col = Setup.Colliders[Index];
+		const FVector AB = Cap.PB - Cap.PA;
+		const double Len2 = AB.SizeSquared();
+		const double T = Len2 > 1e-6 ? FMath::Clamp(FVector::DotProduct(P - Cap.PA, AB) / Len2, 0.0, 1.0) : 0.0;
+		const FVector Off = P - (Cap.PA + AB * T);
+		const float Free = float(Off.Size() - (FMath::Lerp(double(Col.RA), double(Col.RB), T) + Radius));
+		if (Free < Best)
+		{
+			Best = Free;
+			Which = Index;
+			if (Away)
+				*Away = Off.GetSafeNormal();
+		}
+	}
+	return Best;
+}
+
+FString FMishiSprings::Describe() const
+{
+	FString Text = FString::Printf(TEXT("  %d chains, %d panels between two of them\n"), Chains.Num(), Links.Num());
+	for (const FChain& C : Chains)
+	{
+		const float Radius = Setup.Sets[C.Set].S.Radius * 100.f;
+		FString Off, Keyed, Round, Max, Limit, Near;
+		for (int32 I = 0; I < C.X.Num(); ++I)
+		{
+			int32 Which = INDEX_NONE, WhichKeyed = INDEX_NONE;
+			FVector Away = FVector::ZeroVector, AwayKeyed = FVector::ZeroVector;
+			Off += FString::Printf(TEXT(" %.1f"), Clearance(C, C.X[I], Radius, Which, &Away));
+			Keyed += FString::Printf(TEXT(" %.1f"), Clearance(C, C.TB[I], Radius, WhichKeyed, &AwayKeyed));
+			// (round the SAME collider: the animated place's own nearest one may be another)
+			if (Which != INDEX_NONE)
+			{
+				const FCapsule& Cap = Capsules[Which];
+				const FVector AB = Cap.PB - Cap.PA;
+				const double Len2 = AB.SizeSquared();
+				const double T = Len2 > 1e-6 ? FMath::Clamp(FVector::DotProduct(C.TB[I] - Cap.PA, AB) / Len2, 0.0, 1.0) : 0.0;
+				AwayKeyed = (C.TB[I] - (Cap.PA + AB * T)).GetSafeNormal();
+			}
+			Round += FString::Printf(TEXT(" %.0f"), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Away, AwayKeyed), -1.0, 1.0))));
+			Max += FString::Printf(TEXT(" %.1f"), C.CutMax[I]);
+			Limit += FString::Printf(TEXT(" %.0f"), C.CutLimit[I]);
+			Near += TEXT(" ") + (Which != INDEX_NONE ? Setup.Colliders[Which].Name : FString(TEXT("-")));
+		}
+		Text += FString::Printf(TEXT("  %s (%s): off the body%s | its animated place%s | round the collider between them%s | cut by the largest distance%s | by the angle limit%s | nearest%s\n"),
+			*C.Root.ToString(), *Setup.Sets[C.Set].Kind, *Off, *Keyed, *Round, *Max, *Limit, *Near);
+	}
+	return Text;
 }
 
 void FMishiSprings::Apply(FCompactPose& Pose, const FBoneContainer& Bones, const FTransform& ComponentToWorld, const FTransform& ActorToWorld,
@@ -437,10 +620,15 @@ void FMishiSprings::Apply(FCompactPose& Pose, const FBoneContainer& Bones, const
 	if (DeltaSeconds > 0.f)
 	{
 		const int32 Sub = FMath::Max(1, FMath::RoundToInt(DeltaSeconds * 120.f));
+		for (int32 K = 0; K < Sub; ++K)
+		{
+			for (FChain& C : Chains)
+				Simulate(C, DeltaSeconds / Sub, float(K) / Sub, float(K + 1) / Sub, FloorZ, Clock + DeltaSeconds * (K + 1) / Sub);
+			for (const FLink& L : Links)
+				Between(Chains[L.A], Chains[L.B], float(K + 1) / Sub);
+		}
 		for (FChain& C : Chains)
 		{
-			for (int32 K = 0; K < Sub; ++K)
-				Simulate(C, DeltaSeconds / Sub, float(K) / Sub, float(K + 1) / Sub, FloorZ, Clock + DeltaSeconds * (K + 1) / Sub);
 			C.HBPrev = C.HB;
 			C.TBPrev = C.TB;
 			C.AnchorPosPrev = C.AnchorPos;

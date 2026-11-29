@@ -267,6 +267,7 @@ bool FMishiSlice::Parse(const FString& Json, FString& OutError)
 			S.PushAttenuation = Num(O, TEXT("push_attenuation"), S.PushAttenuation);
 			S.Friction = Num(O, TEXT("friction"), S.Friction);
 			S.Wind = Num(O, TEXT("wind"), S.Wind);
+			S.PanelGap = Num(O, TEXT("panel_gap"), S.PanelGap);
 			S.Stabilize = Num(O, TEXT("stabilize"), S.Stabilize);
 			S.bFloor = Bool(O, TEXT("floor"), S.bFloor);
 			S.bPinTip = Bool(O, TEXT("pin_tip"), S.bPinTip);

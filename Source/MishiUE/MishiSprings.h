@@ -8,7 +8,12 @@
 //   2. Verlet integration with damping, a particle speed limit, gravity and the wind;
 //   3. root to tip, a few iterations: angle restoration (a share of the way back to the animated direction, most of that
 //      move not becoming speed), the angle limit (root strict, tip loose), the colliders (capsules on the body), the largest
-//      distance from the animated place, the floor.
+//      distance from the animated place, the floor;
+//   4. panels: two chains that carry one piece of cloth between them (a skirt's front panel hangs on a left and a right chain)
+//      are tried against the colliders in between as well - the middle of every rung and of every cell.  A chain alone is a
+//      line: the knee of the leg she stood on came forward BETWEEN the two lines, pushed one to either side of itself (the
+//      push is away from the collider's axis) and stood through the middle of the panel.  The cloth's middle meets the knee
+//      first and takes both chains along in front of it.
 // Bone lengths are rigid.  The result is written into the pose as bone rotations, in the proxy's Evaluate.
 // A clip that keys a chain itself (the skirt in a skill, her front locks) stays what the chain is pulled to: the keys' swirl is
 // still there, it trails and bends.
@@ -30,6 +35,7 @@ struct FMishiSpringSettings
 	float MaxDistanceRoot = 0.f, MaxDistanceTip = 0.f;
 	float PushAttenuation = 0.9f, Friction = 0.05f;
 	float Wind = 1.f;
+	float PanelGap = 0.f;                 // metres: two chains of the set whose roots are nearer than this carry one panel between them (0: none do)
 	float Stabilize = 0.1f;
 	bool bFloor = true;
 	bool bPinTip = false;                 // the far end is fastened too (a chain hung between two points of a belt): it sways, it does not drop
@@ -76,6 +82,7 @@ public:
 	void Apply(FCompactPose& Pose, const FBoneContainer& Bones, const FTransform& ComponentToWorld, const FTransform& ActorToWorld, float DeltaSeconds,
 		float FloorZ);
 	int32 NumChains() const { return Chains.Num(); }
+	int32 NumPanels() const { return Links.Num(); }
 	/** The colliders as they stood in the last Apply (world, cm) - for a view of them (console: mishi.SpringColliders 1). */
 	struct FColliderShape
 	{
@@ -84,6 +91,17 @@ public:
 		bool bSphere;
 	};
 	void ColliderShapes(TArray<FColliderShape>& Out) const;
+	/** The cloth itself as it stands (world, cm): every chain's root and its bones' tails - for the same view (mishi.SpringColliders 2). */
+	struct FChainShape
+	{
+		TArray<FVector> Points;
+		float Radius = 0.f;
+	};
+	void ChainShapes(TArray<FChainShape>& Out) const;
+	/** A line a chain, for the log (console: mishi.SpringDump <a number it did not have>): how far each particle stands off the
+	    nearest collider (cm, negative: inside it), how far its animated place does, how far round that collider the two are apart
+	    (degrees: over 90 the cloth is on the other side of a leg than its clip has it), and what the last step's two limits cut. */
+	FString Describe() const;
 	int32 NumBones() const;
 
 private:
@@ -107,6 +125,8 @@ private:
 		TArray<FQuat> Rot, D;
 		float StabilizeLeft = 0.f;
 		float Phase = 0.f;                            // of its gusts
+		FName Root;                                   // the first bone's name (the log)
+		TArray<float> CutMax, CutLimit;               // the last round of the last step: cm over the largest distance, degrees over the angle limit
 	};
 
 	struct FCapsule
@@ -116,9 +136,16 @@ private:
 		bool bValid = false;
 	};
 
+	/** Two chains with one piece of cloth between them. */
+	struct FLink
+	{
+		int32 A = 0, B = 0;
+	};
+
 	FMishiSpringSetup Setup;
 	TArray<FChain> Chains;
 	TArray<FCapsule> Capsules;
+	TArray<FLink> Links;
 	bool bBuilt = false, bReady = false;
 	uint16 BuiltSerial = 0;
 	FVector WorldPos = FVector::ZeroVector, WorldPosPrev = FVector::ZeroVector;
@@ -130,4 +157,7 @@ private:
 	static void Carry(FChain& C, const FVector& Pivot, const FVector& Move, const FQuat& Turn, float Dt, float Inertia, float MoveLimit, float TurnLimit,
 		float DepthShare);
 	FVector Push(const FChain& C, const FVector& P, float Radius, bool& bHit) const;
+	void Between(FChain& A, FChain& B, float W);
+	static void Frames(FChain& C, float W);
+	float Clearance(const FChain& C, const FVector& P, float Radius, int32& Which, FVector* Away = nullptr) const;
 };

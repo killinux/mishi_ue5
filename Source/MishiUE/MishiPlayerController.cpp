@@ -14,6 +14,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "InputCoreTypes.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -254,6 +255,8 @@ void AMishiPlayerController::StartShots(const FString& File)
 		if (O->TryGetNumberField(TEXT("at"), N)) S.At = float(N);
 		if (O->TryGetNumberField(TEXT("his_style"), N)) S.HisStyle = int32(N);
 		if (O->TryGetNumberField(TEXT("hold"), N)) S.Hold = float(N);
+		if (O->TryGetNumberField(TEXT("delay"), N)) S.Delay = float(N);
+		if (O->TryGetNumberField(TEXT("shake"), N)) S.Shake = float(N);
 		if (O->TryGetNumberField(TEXT("pt"), N)) S.PathTrace = int32(N);
 		if (O->TryGetNumberField(TEXT("pt_ev"), N)) S.PathTraceEv = float(N);
 		if (S.Name.IsEmpty())
@@ -414,10 +417,13 @@ void AMishiPlayerController::StepShots(float DeltaTime)
 		}
 		if (S.RayReconstruction >= 0)
 			SetRayReconstruction(S.RayReconstruction > 0);
-		if (S.Phase >= 0)
+		bPhasePending = S.Phase >= 0 && S.Delay > 0.f;
+		if (S.Phase >= 0 && !bPhasePending)
 			C->GoPhase(S.Phase);
 		if (S.At >= 0.f)
 			C->Seek(S.At);
+		if (S.Shake >= 0.f)
+			Cam->ShakeShare = S.Shake;
 		if (S.HisStyle >= 0)
 			C->SetHisStyle(S.HisStyle);
 		else
@@ -438,6 +444,11 @@ void AMishiPlayerController::StepShots(float DeltaTime)
 			ConsoleCommand(S.Command);
 	}
 	const FShot& S = Shots[ShotIndex];
+	if (bPhasePending && ShotClock >= S.Delay)
+	{
+		C->GoPhase(S.Phase);
+		bPhasePending = false;
+	}
 	Cam->ClearPose();
 	if (!S.Bone.IsEmpty() && C->GetHer())
 	{
@@ -601,7 +612,9 @@ void AMishiPlayerController::WriteTiming() const
 void AMishiPlayerController::WriteTimeline() const
 {
 	// read by Tools/tour_audio.py: the film's sound track is mixed from the sound files as the scene played them
-	FString Text = FString::Printf(TEXT("{\n  \"frames\": %d,\n  \"shots\": ["), RecordFrame);
+	// (the scene's clock in a capture: -benchmark -fps=N makes N frames a second of it)
+	const double Fps = (FApp::IsBenchmarking() || FApp::UseFixedTimeStep()) && FApp::GetFixedDeltaTime() > 0.0 ? 1.0 / FApp::GetFixedDeltaTime() : 30.0;
+	FString Text = FString::Printf(TEXT("{\n  \"frames\": %d,\n  \"fps\": %.3f,\n  \"shots\": ["), RecordFrame, Fps);
 	for (int32 I = 0; I < ShotFrames.Num() && I < Shots.Num(); ++I)
 		Text += FString::Printf(TEXT("%s\n    {\"name\": \"%s\", \"frame\": %d}"), I ? TEXT(",") : TEXT(""), *Shots[I].Name.ReplaceCharWithEscapedChar(), ShotFrames[I]);
 	Text += TEXT("\n  ],\n  \"sounds\": [");

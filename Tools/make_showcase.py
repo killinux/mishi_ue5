@@ -91,7 +91,9 @@ SPRING_PRESETS = {
     "skirt": {"gravity": 5.0, "damping": 0.15, "radius": 0.02, "restore": 0.2, "attenuation": 0.8, "limit_root": 5.0, "limit_tip": 35.0,
               "inertia": 0.3, "move_limit": 3.0, "depth_inertia": 0.3, "world_inertia": 0.15, "world_move_limit": 1.0,
               "world_turn_limit": 120.0, "max_distance_root": 0.03, "max_distance_tip": 0.25, "particle_limit": 4.0, "floor": True,
-              "wind": 1.0, "colliders": ["hips", "thigh_l", "thigh_r", "calf_l", "calf_r"]},
+              # panel_gap: two chains whose roots are nearer than this (m) carry ONE panel - a06's front panel hangs on a left and
+              # a right chain 9 cm apart; the cloth between them collides too (the standing leg's knee came through its middle)
+              "wind": 1.0, "panel_gap": 0.12, "colliders": ["hips", "thigh_l", "thigh_r", "calf_l", "calf_r"]},
 }
 # the body the cloth lies against: capsules between two bones (radii in metres; a little inside the skin, so cloth that rests
 # on it in the animated pose is not pushed off); offsets are cm in the bone's own axes as Unreal has them (+X up the head)

@@ -83,6 +83,10 @@ private:
 		float Push = 0.f;                 // cm a second a bone shot's camera moves in (negative) or out
 		float At = -1.f;                  // seconds into the part at which the shot starts (< 0: the scene just runs on)
 		int32 HisStyle = -1;              // 0 skin, 1 silhouette, 2 hidden (< 0: as it is)
+		float Delay = 0.f;                // "delay": seconds into the shot at which its "phase" is pressed.  A film's pass shows her
+		                                  // stance first and then the action in ONE shot (a second shot of the same view would be
+		                                  // a second cut: the picture's temporal history thrown away in a calm frame)
+		float Shake = -1.f;               // "shake": the camera's shake at this share of the game's from this shot on (< 0: as it is)
 		float Hold = 0.f;                 // a still of a held pose: the scene stops for this many seconds before the picture
 		                                  // (Lumen and the temporal upscaler settle on a picture that no longer moves)
 		int32 PathTrace = 0;              // a path-traced still: the pose is held and the path tracer adds this many samples a pixel
@@ -129,6 +133,7 @@ private:
 	float ShotClock = 0.f;
 	float ShotY = 0.5f, ShotZoom = 1.f;
 	bool bShotStart = false;
+	bool bPhasePending = false;                // the shot's "phase" waits for its "delay"
 	FVector ShotAt = FVector::ZeroVector;      // a bone shot looks here: the bone's place, followed softly
 	FVector ShotDir = FVector::ForwardVector;  // from there to the camera, and the picture's up: the bone's axes in the world,
 	FVector ShotUp = FVector::UpVector;        // followed slowly (the camera does not swing with every nod of a head)

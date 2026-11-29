@@ -219,6 +219,14 @@ Unity 材质颜色是 sRGB，转成线性；HDR 自发光保持线性。法线�
   & $B -b --factory-startup --python Tools\skin_transfer\correspond.py -- _work\hs2\body_male.npz _work\hs2\fit_male.npz Import\eros04_10\male.fbx MaleBody 8192 _work\hs2\corr_male_MaleBody_8192.npz
   python Tools\skin_transfer\bake.py _work\hs2\corr_male_MaleBody_8192.npz pc_a00_nk_body --set male --own E:\game_export\RiseOfEros\_meta\_hq_materials\textures\pc_a00_nk_body_rgbx_Albedo.png --uv-cm 180.8
   python Tools\ue_remote.py Tools\import_slice.py eros04_10 materials        # 每个有他的切片各跑一次（图是同一套）
+  # 审音者（a06_s01）：皮肤材质 pc_a06_hd_skin（和旗袍共用一张图集，只烘皮肤的三角面），脸按这个身体的配准另烘一套。
+  # 五步合计约 9 分钟：配准 37 秒，两次对应 2 + 2.5 分钟，两次烘焙 3 分钟
+  & $B -b --factory-startup --python Tools\skin_transfer\fit.py -- _work\hs2\body_female.npz Import\a06_s01\female.fbx _work\hs2\fit_a06.npz --skin pc_a06_hd_skin,pc_a_nk_face
+  & $B -b --factory-startup --python Tools\skin_transfer\correspond.py -- _work\hs2\body_female.npz _work\hs2\fit_a06.npz Import\a06_s01\female.fbx pc_a06_hd_skin 8192 _work\hs2\corr_a06_pc_a06_hd_skin_8192.npz
+  & $B -b --factory-startup --python Tools\skin_transfer\correspond.py -- _work\hs2\body_female.npz _work\hs2\fit_a06.npz Import\a06_s01\female.fbx pc_a_nk_face 4096 _work\hs2\corr_a06_pc_a_nk_face_4096.npz
+  python Tools\skin_transfer\bake.py _work\hs2\corr_a06_pc_a06_hd_skin_8192.npz pc_a06_hd_skin
+  python Tools\skin_transfer\bake.py _work\hs2\corr_a06_pc_a_nk_face_4096.npz pc_a_nk_face --out Import\_local\skin\on_pc_a06_hd_skin
+  python Tools\ue_remote.py Tools\import_slice.py a06_s01 materials
   ```
 
   **一个身体一次配准。** 脸的材质 `pc_a_nk_face` 每个身体都用，但它的烘焙图取决于"整个身体那次配准"：同一张脸换一个身体就是
@@ -375,12 +383,17 @@ URP 灯光强度 × π = UE 的 lux / candela（URP 的漫反射没有 1/π）�
 开关展示切片的弹簧 / 技能特效 / UR 光环（`springs`、`fx`: true / false，`aura`: 0 关 / 1 战斗 / 2 常开）、
 定住出汗和潮红的程度（`wet`、`flush`: 0-1，-1 还给阶段）、出汗开关（`sweat`: true / false）、换皮肤版本（`skin`: 2 / 1 / 0，见下）、
 特写（`closeup`: 1 脸 / 2 胸 / 0 关，之后的 `yaw` / `y` / `zoom` 就绕那根骨骼转）。
+`delay`: N —— 机位开始 N 秒后才按它的 `phase`（一个机位里先站姿、再放动作，见"一个动作的多机位影片"）；`shake`: 镜头震动的倍数
+（从这个机位起，1 = 游戏的）。
 带 `hold`（秒）的机位先把场景定住再拍；再带 `series`: N 就把定住的姿势连拍 N 帧（`<名字>_00.png` …）。
 每次运行还在图片旁边写一份 `timing.json`：每个机位跑了多少帧、用了多久、每一帧的耗时，以及引擎自己的四块秒表
 （游戏线程 / 渲染线程 / RHI 线程 / 显卡，就是 `stat unit` 显示的那几个数）。
 不带 `-MishiTour` 时每个机位存一张图；带上就逐帧存，机位表就是分镜表。
 录片时游戏没有声音设备，但把"哪一帧开始放哪个声音"写进 `timeline.json`，`tour_audio.py` 据此用 ffmpeg
 合成和游戏里一样的音轨（语音被下一句打断、部位音效循环到下一段、BGM 垫底）。
+`ue.ps1 tour` 的选项：`-Fps 60`（默认 30。动作片段和烘焙的特效本来是 60 帧的，按 30 录等于隔一帧丢一帧，快动作用 60）；
+`-Lufs -16`（整条音轨用一个增益提到这个响度，峰值留 1 dB——按游戏自己的音量混出来约 −21 LUFS，在电脑上放偏小）；
+分镜表里 `"voice": false` 的机位不放语音，音效照放。帧率写在 `timeline.json` 的 `fps` 里，后面的工具都读它。
 
 成片的三个检查（系统 Python，要 numpy / Pillow；录完后 `Saved\MishiTour\<切片>\timeline.json` 还在，逐帧图已删，所以都从 mp4 里读）：
 
@@ -455,7 +468,10 @@ python tools\roe_showcase.py a06                                                
 - a06 有一个特效材质用的是游戏的 UI 粒子着色器（`Pinkcore/UIParticles/Default`），工程里没有对应的：指到普通粒子着色器上
   （`mishi\tools\import_ripped.py` 的 `SHADER_MAP` 里也加了）。
 - 天空见"踩过的坑"：同一个编辑器里连着导入两个展示切片，前一个的天空会变黑。
-- 屏幕扭曲型的 MutateDistortion 特效层仍然不画（g05 有 11 个材质、a06 有 4 个是这种）。
+- MutateDistortion 自己的"折射背后画面"那一部分原来没画（纯扭曲的 `Distortion` 材质一直在画）。带 `_DistortNormalMap` 且
+  `_ScreenDistortStrength` > 0 的材质现在用母材质 `M_Mishi_FxMutateScreen`，按游戏着色器的写法：贴图没盖住的地方透出被法线图
+  推开的背后画面（`rgb = lerp(背后的画面, 颜色, 贴图的 alpha)`，不透明度只取粒子颜色的 alpha）。a06 的大招里是
+  `suit_Ines_6_obj_4` 一个材质——命中点处原来是一块发白的方片；g05 的 11 个要重跑 `import_slice.py g05_s01 effects level` 才换。
 
 **动作**（面板上 9 或 10 个按钮，数字键 1-9、0）：战斗站姿、展示、互动 1 / 2、技能 1 / 2、大招、受击、倒下，
 UR 的服装（g04、g05、a06，a08 没有）还有第十个"UR 姿态"（片段 `idle_ur01`）。一次性动作播完回到
@@ -479,32 +495,42 @@ UR 的服装（g04、g05、a06，a08 没有）还有第十个"UR 姿态"（片�
 **自由镜头跟人**：轨道中心跟着她的胯（`Bip001`）走，水平全跟、起跳只跟一半、原地晃动不跟，滞后 0.22 秒。
 近景的清晰纵深放宽到 36 cm（一块肩甲从前沿到后沿都清楚）。
 
-**一个动作的多机位影片**（11-29 用户："审音者的大招，多个角度帮我做个视频" → `out\a06_s01\03_审音者_大招_多机位.mp4`，59 秒）：
-同一个动作从 9 个机位各完整放一遍 —— 正面全景、右前方、右侧、背面、左侧、低机位、上半身近景（绕 `Bip001-Spine2`）、
-腰臀近景（左后方，绕 `Bip001-Pelvis`）、环绕（50°/秒）—— 带游戏的语音、音效和 BGM，左下角标机位名。
+**一个动作的多机位影片**（11-28 用户："审音者的大招，多个角度帮我做个视频"；11-29 看过第一版："看看效果还有哪些可优化的" → "全做"。
+成片 `out\a06_s01\05_审音者_大招_多机位_第二版.mp4`，68 秒，1080p 60 帧）：同一个动作从 10 个机位各完整放一遍 ——
+正面全景、右前方、右侧、背面、左侧、低机位、高机位俯拍、上半身近景（从左前上方越过古琴）、腰臀近景（左后方）、环绕 ——
+带游戏的语音、音效和 BGM，左下角标机位名。
 
 ```powershell
 python Tools\make_angles_tour.py Import\a06_s01          # 分镜表 -> Tools\tour_a06_s01_angles.json（默认大招；--action skill1 换动作，--only 只留几个机位）
 # 先录一版小样核对构图（离屏，约 3 分钟），每个机位 6 帧拼成一张图看
-powershell -File Tools\ue.ps1 tour -Slice a06_s01 -Shots Tools\tour_a06_s01_angles.json -Tag angles_preview -ResX 960 -ResY 540
+powershell -File Tools\ue.ps1 tour -Slice a06_s01 -Shots Tools\tour_a06_s01_angles.json -Tag angles_preview -ResX 960 -ResY 540 -Fps 60
 python Tools\film_sheet.py out\a06_s01_tour_angles_preview.mp4 Saved\MishiTour\a06_s01\timeline.json sheet.jpg --per-shot 6
-# 正片（1080p 约 4 分钟）-> out\a06_s01_tour_angles.mp4（没有字的版本），再把机位名写进画面
-powershell -File Tools\ue.ps1 tour -Slice a06_s01 -Shots Tools\tour_a06_s01_angles.json -Tag angles -ResX 1920 -ResY 1080
+# 正片（1080p 60 帧，约 7 分钟；逐帧图临时占 25 GB）-> out\a06_s01_tour_angles.mp4（没有字的版本），再写机位名、加淡入淡出
+powershell -File Tools\ue.ps1 tour -Slice a06_s01 -Shots Tools\tour_a06_s01_angles.json -Tag angles -ResX 1920 -ResY 1080 -Fps 60 -Lufs -16
 python Tools\tour_captions.py out\a06_s01_tour_angles.mp4 Saved\MishiTour\a06_s01\timeline.json Tools\tour_a06_s01_angles.json `
-    out\a06_s01\03_审音者_大招_多机位.mp4 --title "伊娜丝 · 审音者 · 大招"
+    out\a06_s01\05_审音者_大招_多机位_第二版.mp4 --title "伊娜丝 · 审音者 · 大招" --fade-in 0.4 --fade-out 1.0
 ```
 
-- **一个机位 = 一个镜头**：动作的按键在切镜头的那一帧按下（`phase` 只在镜头开始时按）。想在动作前留一拍站姿就得再加一个同机位的
-  镜头，那是第二次"切" —— 画面的时间累积（抗锯齿、Lumen）在一个静止的画面中间被清掉一次；所以改成每段结尾留 0.6 秒站姿，
-  当作下一次切换前的停顿。
+- **一个机位 = 一个镜头**：先 0.6 秒站姿（`delay`），再按动作，结尾再留 0.4 秒站姿。第一版是切镜头的那一帧就按动作，0.13 秒人已经
+  起跳，来不及认新角度。不能用"一个站姿镜头 + 一个同机位的动作镜头"：那是第二次"切"，画面的时间累积（抗锯齿、Lumen）
+  在一个静止的画面中间被清掉一次。
 - **yaw 的方向**（相对自由镜头的默认朝向）：15 是正面，往大走依次是她的右侧（105）、背面（195）、左侧（285）。
-  哪边是哪边、近景框到哪里，都是先看小样定的。
+  哪边是哪边、近景框到哪里，都是先看小样定的。右前方用 40：到 60 时立在她右手边的古琴把人挡住。
+- **每段自己的曝光和震动**：背面那段镜头朝向舞台背光的一侧（画面平均亮度 0.16，别的段 0.35），加 0.8 档；腰臀近景加 0.5 档
+  （机位表里是 `"cmd": "r.ExposureOffset x"`——每个机位都要写，0 也写，否则沿用上一个的；`shake` 同理）。命中时的镜头震动
+  是按游戏的远机位定的幅度，近景里把整幅画面甩糊：现在震动随镜头到目标的距离缩小（`ShakeFullDistance`，3.3 m 以内成比例），
+  近景再乘 0.6。
+- **环绕不是整圈**：从左后方（250）经右侧绕到左前方，290°。她左边 4 米就是舞台边缘（一道栏杆和它前面的一根柱子），镜头扫过去时
+  柱子会为镜头淡出，但它离镜头只有一个巴掌远，淡出的残影把整幅画面糊掉三分之一秒。查这种事：进程加 `-MishiCamDebug`，
+  日志里 `camdebug` 一行列出镜头 1.2 m 内的网格和距离（`obj008(50x277x50 slender d23)`）；成片里找"比前后 8 帧都糊得多"的帧。
+- **高机位俯拍**代替了原来想做的"侧面远景"：想把她和 6 米外的命中点框进一个平视的侧面镜头，机位正好落在舞台的柱子后面；
+  命中点那里也没有敌人的模型，只有火花和一下闪光（背面那段看得到）。
+- **声音**：同一句语音只在第一段和最后一段放（`"voice": false`）；整条音轨提到 −16 LUFS（`-Lufs -16`）；片头 0.4 秒淡入、
+  片尾 1 秒淡出（`tour_captions.py --fade-in / --fade-out`，画面和声音一起）。
 - 分镜表里的 `label` 游戏不读；`tour_captions.py` 按 `timeline.json` 里每个镜头的起始帧把它叠在画面左下角（字用 Pillow 画成
-  小图，ffmpeg `overlay` 按时间段显示，声音原样复制）。字是录完以后加的，改标题不用重录；`--names` 给没有标题的镜头标上镜头名
-  （检查用的拷贝）。
-- 腰臀近景那一段顺便就是"裙子在快动作里穿不穿模"的检查：逐帧放大看过，后片盖在臀上的时候没有皮肤透出来；4.4 秒转身时
-  后片被甩开是动作本身。
-- 别的展示切片、别的动作是同样的写法（`python Tools\make_angles_tour.py Import\g05_s01 --action skill2`）；只在 a06 的大招上录过。
+  小图，ffmpeg `overlay` 按时间段显示）。字是录完以后加的，改标题不用重录；`--names` 给没有标题的镜头标上镜头名（检查用的拷贝）。
+- 别的展示切片、别的动作是同样的写法（`python Tools\make_angles_tour.py Import\g05_s01 --action skill2`）；只在 a06 的大招上录过，
+  机位里和舞台边缘、古琴有关的取舍是 a06 的。
 
 **天空**：舞台的天空盒是立方体贴图 × 4.59，游戏在它上面盖了一条雾色带，从地平线一直盖到仰角 41°、浓度 86% ——
 所以游戏里平视过去天空是一片平的浅蓝，底下的画（云海、雪山、贴着地平线的太阳）根本看不到。`mishi_sky.py`
@@ -563,6 +589,22 @@ python Tools\tour_captions.py out\a06_s01_tour_angles.mp4 Saved\MishiTour\a06_s0
 - 已经做好的切片要重跑 `make_showcase.py` 再 `import_slice.py <切片> level` 才换成拟合的碰撞体（现在只有 `a06_s01` 换了；
   `a08_s01`、`g05_s01` 的 `slice.json` 里还是原来那张表）。试算过、没有写入：a08 大腿 8.2 → 5.4 cm、臀 7.7 cm；
   g05 大腿 8.8 → 6.0 cm、臀 9.2 / 8.9 cm。
+
+**一片布挂在两条链上：链之间也要碰撞**（11-29，从多机位影片里看出来的：大招中段她单腿站着弹琴，支撑腿从前片中间穿出来）。
+a06 的前片挂在左右两条骨骼链上（相距 6.6 cm），解算里一条链只是一条线：支撑腿的膝盖往前顶时从两条线**中间**过去，
+碰撞把两条链各推到腿的一侧（推的方向是离开胶囊的轴线），布面就被腿从中间穿过——先是膝盖处一个椭圆的洞，再是整条腿露在
+前片前面。游戏自己的动作全程都这样（它的技能镜头在她身后，看不到）；原来的布料只在动作开头碰巧挡住。
+
+- 现在同一组里根部相距不到 `panel_gap`（m，`make_showcase.py` 给裙子类写 0.12）的两条链算"一片布"：每一步在各链自己解算之后，
+  两条链之间每一级的中点、每一格（上下两级四个粒子）的中心也去碰碰撞体，被推出多少，周围的粒子跟着移多少，再从根部
+  把骨长和朝向理一遍（`FMishiSprings::Between` / `Frames`）。布面的中点比膝盖先到，把两条链一起带到腿前面。
+  中点用一半的粒子半径（用整个半径，贴在小腹上的前片顶端静止时会被顶起来）。
+- 查的办法留着：`mishi.SpringColliders 2` 把碰撞体和布料自己的粒子、骨骼画在所有东西上面（看两条链在腿的哪一侧）；
+  `mishi.SpringDump <换一个数>` 往日志写一行一条链：每个粒子离最近的碰撞体多远（负 = 在里面）、它在动作里的位置离多远、
+  两者绕那个碰撞体差多少度（超过 90 = 布在腿的另一侧）、最后一轮被"最大距离"和"角度限制"砍掉多少。这次就是靠它排除了
+  "最大距离把布拉回腿里"的猜测（一厘米都没砍）。带 `hold` 的机位里两样都不出（定住的场景不再求值）。
+- 编辑器开着的时候，出图 / 录片进程的日志是 `Saved\Logs\MishiUE_2.log`，不是 `MishiUE.log`。
+- 这个开关只在重新生成过 `slice.json` 的切片上生效（现在只有 `a06_s01`）；a08 的裙片有很多条，谁和谁是一片要先看再开。
 
 **技能特效**（`FMishiFx`，面板"特效"开关）：a08 三个技能共 20 个特效预制体、148 个粒子系统（Shuriken，没有脚本）。
 Niagara 没法用脚本搭出来（Python 能碰到的接口几乎是空的），所以走 **Unity 烘焙、UE 回放**：
@@ -851,12 +893,17 @@ a08_s01 展示动作、RTX 4090 Laptop、硬件光追 Lumen（帧/秒）：
   Unity 导出端的 `MishiUeExport.Unstepped` 把"前后两个关键帧数值相同"的无穷大斜率改成 0 再采样；数值真的变了的阶梯保留。
   查法：对成片逐帧求差（单帧尖峰），再看 `female_anim.bin` 里哪些骨骼"多数帧不动、偶尔一跳"。
 - 她的朝向不能凭感觉：站姿朝 -19°、展示姿势 +52°、技能里到处转（按两肩的连线算）。机位的 `yaw` = 她的朝向 + 20 时正对她。
+- **Git Bash 里直接调 `UnrealEditor.exe` 会把地图路径改掉**：`/Game/Mishi/Maps/a06_s01` 被 MSYS 当成文件路径，变成
+  `C:/Program Files/Git/Game/Mishi/Maps/a06_s01`（日志 `Failed to enter ...`，进程照样以 0 退出，一张图也没有）。
+  要自己拼命令行就在 PowerShell 里拼；`ue.ps1` 没这个问题。
+- **特效母材质缺哪个就只建哪个**（`mishi_fx.build_masters`）：整套重建会把别的切片已经导入的实例的父材质抽掉，
+  和天空母材质是同一个坑。
 
 ## 还没做 / UE5 能继续发挥的方向
 
 - 蜜室切片的 Effect 层（液体、粒子）：可以走展示切片同一条"Unity 烘焙、UE 回放"的路；或者 Niagara + 贴花（要在编辑器里手搭）
 - 蜜室切片的弹簧物理（`springs` 目前只有展示切片在配；蜜室的动作是手 K 的，头发不动）、胸部
-- 特效：MutateDistortion 的屏幕扭曲部分没做（这个角色的特效没用到）；路径追踪里看不到特效
+- 特效：路径追踪里看不到特效
 - Groom 发丝（没有发丝数据，只有发片）、Substrate 皮肤、路径追踪的动态片段（Movie Render Queue）
 - 头发近看像"铁丝"：发片贴图只有 512 px，每缕画得粗。可以试 AI 放大贴图，或在材质里把每缕再分细
 - 潮红只是全身偏暖；脸颊 / 耳朵 / 胸口的局部红晕需要一张区域遮罩（游戏的 MGAC.A 不是）

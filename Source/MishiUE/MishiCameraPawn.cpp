@@ -517,8 +517,9 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 		const float Left = 1.f - ShakeClock / ShakeSeconds;
 		const float W = ShakeClock * ShakeFrequency * 2.f * PI;
 		const FRotationMatrix M(Look);
+		const float Near = ShakeFullDistance > 0.f ? FMath::Clamp(float((Target - Pos).Size()) / ShakeFullDistance, 0.1f, 1.f) : 1.f;
 		Shaken += (M.GetUnitAxis(EAxis::Y) * FMath::Sin(W) + M.GetUnitAxis(EAxis::Z) * FMath::Sin(W * 1.31f + 1.7f))
-			* (ShakeAmplitude * ShakeScale * Left * Left);
+			* (ShakeAmplitude * ShakeScale * ShakeShare * Near * Left * Left);
 		ShakeClock += DeltaSeconds;
 	}
 	SetActorLocationAndRotation(Shaken, Look);

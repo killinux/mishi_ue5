@@ -1,11 +1,15 @@
 """Write each shot's caption into a recorded film: the "label" of the storyboard's shots, shown while the shot runs.
 
     python Tools/tour_captions.py <film.mp4> <timeline.json> <storyboard.json> <out.mp4> [--title "..."] [--names]
+                                  [--fade-in S] [--fade-out S]
 
-The game does not read "label"; the film's timeline.json (Saved/MishiTour/<slice>) says at which frame each shot starts.
+The game does not read "label"; the film's timeline.json (Saved/MishiTour/<slice>) says at which frame each shot starts
+(and how many frames are a second: "fps").
 A caption is a small picture made with Pillow (any font, and no escaping of text or font paths for ffmpeg) laid over the
 film's lower left corner for the time of its shot (ffmpeg overlay, enable = the shot's time); the sound is copied.
 --title: a smaller line above every caption.  --names: shots without a label are captioned with their name (a review copy).
+--fade-in / --fade-out: seconds the picture comes out of black and goes back to it, the sound with it (then the sound is
+packed again): a film recorded shot by shot starts and stops dead - the music cut in the middle of a bar.
 System Python with Pillow; ffmpeg + ffprobe at D:\\Program Files\\ffmpeg\\bin or on the PATH (--ffmpeg).
 """
 import argparse
@@ -51,7 +55,9 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--title", default="")
     ap.add_argument("--names", action="store_true")
-    ap.add_argument("--fps", type=float, default=30.0)
+    ap.add_argument("--fps", type=float, default=30.0, help="for a timeline without its own")
+    ap.add_argument("--fade-in", type=float, default=0.0)
+    ap.add_argument("--fade-out", type=float, default=0.0)
     ap.add_argument("--font", default="")
     ap.add_argument("--crf", type=int, default=16)
     ap.add_argument("--ffmpeg", default="")
@@ -68,6 +74,7 @@ def main():
     with open(a.storyboard, encoding="utf-8") as f:
         board = json.load(f)
     shots, total = t["shots"], t["frames"]
+    fps = float(t.get("fps") or a.fps)
     if [s["name"] for s in shots] != [b.get("name") for b in board]:
         sys.exit("the timeline's shots are not the storyboard's (%d against %d): another film's timeline?" % (len(shots), len(board)))
     size = subprocess.check_output([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", a.film])
@@ -86,21 +93,33 @@ def main():
             path = os.path.join(work, "caption_%02d.png" % n)
             picture.save(path)
             # (half a frame early at both ends: a frame's time is not exactly frame / fps in every file)
-            start = max(shot["frame"] - 0.5, 0.0) / a.fps
-            end = ((shots[k + 1]["frame"] if k + 1 < len(shots) else total + 1) - 0.5) / a.fps
+            start = max(shot["frame"] - 0.5, 0.0) / fps
+            end = ((shots[k + 1]["frame"] if k + 1 < len(shots) else total + 1) - 0.5) / fps
             inputs += ["-i", path]
             graph.append("[%s][%d:v]overlay=%d:%d:enable='gte(t,%.4f)*lt(t,%.4f)'[v%d]" % (last, n, margin, height - margin - picture.height, start, end, n))
             last = "v%d" % n
-        if not n:
+        fades, sound = [], ["-c:a", "copy"]
+        length = total / fps
+        if a.fade_in > 0.0:
+            fades.append("fade=t=in:st=0:d=%.3f" % a.fade_in)
+        if a.fade_out > 0.0:
+            fades.append("fade=t=out:st=%.3f:d=%.3f" % (max(length - a.fade_out, 0.0), a.fade_out))
+        if fades:
+            # (the captions fade with the picture: the fades come after the overlays)
+            graph.append("[%s]%s[vf]" % (last, ",".join(fades)))
+            last = "vf"
+            sound = ["-af", ",".join("a" + x for x in fades), "-c:a", "aac", "-b:a", "192k"]
+        if not n and not fades:
             sys.exit("no shot has a label (--names captions them with their names)")
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         cmd = [ffmpeg, "-y", "-loglevel", "error", "-i", a.film] + inputs + [
             "-filter_complex", ";".join(graph), "-map", "[%s]" % last, "-map", "0:a?",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(a.crf), "-preset", "slow", "-c:a", "copy", "-movflags", "+faststart", a.out]
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(a.crf), "-preset", "slow"] + sound + ["-movflags", "+faststart", a.out]
         code = subprocess.call(cmd)
         if code != 0 or not os.path.isfile(a.out):
             sys.exit("ffmpeg failed (%d)" % code)
-        print("%d captions on %dx%d, %.1f s -> %s (%.1f MB)" % (n, width, height, total / a.fps, a.out, os.path.getsize(a.out) / 1048576.0))
+        print("%d captions on %dx%d, %.1f s at %g frames a second%s -> %s (%.1f MB)" % (
+            n, width, height, length, fps, ", faded in and out" if fades else "", a.out, os.path.getsize(a.out) / 1048576.0))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

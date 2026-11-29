@@ -89,6 +89,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Mishi")
 	float ShakeScale = 4.f;
 
+	/** ... at this distance from what it looks at (cm: the game's own view) and beyond.  Nearer, the sway shrinks with the distance -
+	 *  the same share of the picture, where the full sway threw a close-up about and blurred it whole. */
+	UPROPERTY(EditAnywhere, Category = "Mishi")
+	float ShakeFullDistance = 330.f;
+
+	/** A share of the shake on top of that (a shot's "shake"). */
+	float ShakeShare = 1.f;
+
 	/** Seconds the focus takes to settle on a new distance. */
 	UPROPERTY(EditAnywhere, Category = "Mishi")
 	float FocusEase = 0.25f;

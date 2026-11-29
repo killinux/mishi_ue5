@@ -20,7 +20,10 @@ Masters (in /Game/Mishi/Materials, unlit, two-sided):
                           this shader alone takes its blend from the material
     M_Mishi_FxDefault     Pinkcore/Particles/Default: scrolled texture x colour + _Emissive
     M_Mishi_FxMutate      Pinkcore/Particles/MutateDistortion: (texture + _Emissive) x colour, the texture pushed by a flowing
-                          map and cut by a dissolve map (its bending of the picture behind is not used by this game's effects)
+                          map and cut by a dissolve map
+    M_Mishi_FxMutateScreen  the same shader where a material gives it a screen normal map and a strength (_DistortNormalMap,
+                          _ScreenDistortStrength > 0: a06's suit_Ines_6_obj_4 in her ultimate, 11 materials of g05): where the
+                          texture does not cover, the picture behind shows through pushed aside by that map
     M_Mishi_FxDistort     Pinkcore/Particles/Distortion: the picture behind, pushed about by a normal map (shock waves, haze)
 
 The three older shaders always blend by alpha, whatever _SrcBlend / _DstBlend their materials still carry (the game's shader data
@@ -215,10 +218,15 @@ return (t.rgb * Colour.rgb + Emissive.rgb * Bright.y) * Bright.x;
     return g.finish()
 
 
-def build_mutate(d, name):
-    """MutateDistortion without its screen part: this game's effects give it no screen normal map, and without one it comes to
-    (texture + emissive) x colour over what is behind, by the texture's alpha x the colour's."""
-    g = _base(name, False)
+def build_mutate(d, name, screen=False):
+    """MutateDistortion.  The game's shader (Assets/RoeFighter/Shaders/RoeParticleMutateDistortion.shader of the Unity project):
+
+        rgb   = lerp(the picture behind at screen uv + normal.xy x _ScreenDistortStrength, (texture + emissive) x colour, cover)
+        alpha = the colour's alpha [x the mask],        cover = the texture's alpha [0 where the dissolve map has taken it]
+
+    Without a screen normal map the picture behind is not pushed, and that comes to (texture + emissive) x colour over what is
+    behind by cover x alpha: the plain master, no scene colour read.  screen=True is the whole of it."""
+    g = _base(name, False, before_dof=screen)
     uv0, uv1, uv2 = g.uv(0), g.uv(1), g.uv(2)
     colour = g.node(unreal.MaterialExpressionVertexColor, -2300)
     time = g.node(unreal.MaterialExpressionTime, -2300)
@@ -251,7 +259,8 @@ if (Params.z > 0.5)
     float2 uvS = UV * DissolveST.xy + DissolveST.zw;
     gone = Texture2DSample(DissolveTex, DissolveTexSampler, FLIPS).r - Custom.y < 0.0 ? -1.0 : 0.0;
 }
-float alpha = saturate(gone + base.a) * ColourA;
+float cover = saturate(gone + base.a);
+float alpha = SCREEN_ALPHA;
 if (Params.w > 0.5)
 {
     float2 uvM = UV * MaskST.xy + MaskST.zw;
@@ -259,17 +268,49 @@ if (Params.w > 0.5)
 }
 """ + CULL + """
 Opacity = saturate(alpha);
+SCREEN_OUT
 return (base.rgb + Emissive.rgb * Bright.y) * Colour.rgb * Bright.x;
 """
+    inputs = [("UV", uv0, ""), ("Scroll", uv1, ""), ("Custom", uv2, ""), ("Time", time, ""), ("Colour", colour, ""), ("ColourA", colour, "A"),
+              ("BaseTex", base, ""), ("DistortTex", distort, ""), ("DissolveTex", dissolve, ""), ("MaskTex", mask, ""),
+              ("BaseST", base_st, "RGBA"), ("DistortST", distort_st, "RGBA"), ("DissolveST", dissolve_st, "RGBA"), ("MaskST", mask_st, "RGBA"),
+              ("Flow", flow, "RGBA"), ("Params", params, "RGBA"), ("Emissive", emissive, ""), ("Bright", bright, "RGBA"),
+              ("BaseSRGB", base_srgb, "")] + _facing(g)
+    outputs = [("Opacity", F1)]
+    if screen:
+        # the texture's cover goes into the colour (over the pushed picture behind), the opacity is the colour's alpha alone
+        normal = g.tex_object("ScreenNormalMap", d["mask"], S.SAMPLERTYPE_MASKS)
+        screen_st = g.vector("ScreenST", (1, 1, 0, 0))
+        screen_p = g.vector("Screen", (0.5, 0, 0, 0))            # strength (a share of the screen), the normal map's scroll by the custom data .x
+        code = code.replace("SCREEN_ALPHA", "ColourA").replace("SCREEN_OUT", """
+Cover = cover;
+float2 uvN = UV * ScreenST.xy + ScreenST.zw + float2(Custom.x * ScreenP.y, 0.0);
+// (the game packs its distortion normals the DXT5nm way: x = r * a, y = g; the screen's v runs down)
+float4 n = Texture2DSample(NormalTex, NormalTexSampler, FLIPN);
+float2 push = (float2(n.r * n.a, n.g) * 2.0 - 1.0) * ScreenP.x;
+Push = float2(push.x, -push.y);
+""")
+        inputs += [("NormalTex", normal, ""), ("ScreenST", screen_st, "RGBA"), ("ScreenP", screen_p, "RGBA")]
+        outputs += [("Cover", F1), ("Push", F2)]
+    else:
+        code = code.replace("SCREEN_ALPHA", "cover * ColourA").replace("SCREEN_OUT", "")
     code = code.replace("FLIPD", FLIP % ("uvD", "uvD")).replace("FLIPB", FLIP % ("uvB", "uvB")).replace("FLIPS", FLIP % ("uvS", "uvS")).replace(
-        "FLIPM", FLIP % ("uvM", "uvM"))
-    c = g.custom(code, [("UV", uv0, ""), ("Scroll", uv1, ""), ("Custom", uv2, ""), ("Time", time, ""), ("Colour", colour, ""), ("ColourA", colour, "A"),
-                        ("BaseTex", base, ""), ("DistortTex", distort, ""), ("DissolveTex", dissolve, ""), ("MaskTex", mask, ""),
-                        ("BaseST", base_st, "RGBA"), ("DistortST", distort_st, "RGBA"), ("DissolveST", dissolve_st, "RGBA"), ("MaskST", mask_st, "RGBA"),
-                        ("Flow", flow, "RGBA"), ("Params", params, "RGBA"), ("Emissive", emissive, ""), ("Bright", bright, "RGBA"),
-                        ("BaseSRGB", base_srgb, "")] + _facing(g),
-                 F3, [("Opacity", F1)], "fx mutate")
-    g.out(c, "", "EmissiveColor")
+        "FLIPM", FLIP % ("uvM", "uvM")).replace("FLIPN", FLIP % ("uvN", "uvN"))
+    c = g.custom(code, inputs, F3, outputs, "fx mutate")
+    if screen:
+        scene = g.node(unreal.MaterialExpressionSceneColor, -500)
+        setp(scene, "input_mode", unreal.MaterialSceneAttributeInputMode.OFFSET_FRACTION)
+        ok = False
+        for pin in ("Input", "OffsetFraction", "UVs", ""):
+            if mel.connect_material_expressions(c, "Push", scene, pin):
+                ok = True
+                break
+        if not ok:
+            unreal.log_warning("[MISHI] %s: the scene colour node took no offset" % name)
+        over = g.custom("return lerp(Scene, Colour, Cover);", [("Scene", scene, ""), ("Colour", c, ""), ("Cover", c, "Cover")], F3, desc="over the picture behind", x=-300)
+        g.out(over, "", "EmissiveColor")
+    else:
+        g.out(c, "", "EmissiveColor")
     g.out(c, "Opacity", "Opacity")
     return g.finish()
 
@@ -315,7 +356,7 @@ return float2(push.x, -push.y) * Opacity;
     return g.finish()
 
 
-MASTERS = ("M_Mishi_FxMaster_Alpha", "M_Mishi_FxMaster_Add", "M_Mishi_FxDefault", "M_Mishi_FxMutate", "M_Mishi_FxDistort")
+MASTERS = ("M_Mishi_FxMaster_Alpha", "M_Mishi_FxMaster_Add", "M_Mishi_FxDefault", "M_Mishi_FxMutate", "M_Mishi_FxMutateScreen", "M_Mishi_FxDistort")
 
 
 def build_masters(defaults, force=False):
@@ -324,14 +365,23 @@ def build_masters(defaults, force=False):
     if os.path.exists(stamp):
         with open(stamp) as f:
             have = f.read().strip()
+    builders = {
+        "M_Mishi_FxMaster_Alpha": lambda: build_master(defaults, "M_Mishi_FxMaster_Alpha", False),
+        "M_Mishi_FxMaster_Add": lambda: build_master(defaults, "M_Mishi_FxMaster_Add", True),
+        "M_Mishi_FxDefault": lambda: build_default(defaults, "M_Mishi_FxDefault"),
+        "M_Mishi_FxMutate": lambda: build_mutate(defaults, "M_Mishi_FxMutate"),
+        "M_Mishi_FxMutateScreen": lambda: build_mutate(defaults, "M_Mishi_FxMutateScreen", screen=True),
+        "M_Mishi_FxDistort": lambda: build_distort(defaults, "M_Mishi_FxDistort"),
+    }
     missing = [m for m in MASTERS if not eal.does_asset_exist("%s/%s" % (mm.MATS, m))]
-    if force or missing or have != str(VERSION):
-        log("building the effect masters (version %s -> %d, missing %d)" % (have or "none", VERSION, len(missing)))
-        build_master(defaults, "M_Mishi_FxMaster_Alpha", False)
-        build_master(defaults, "M_Mishi_FxMaster_Add", True)
-        build_default(defaults, "M_Mishi_FxDefault")
-        build_mutate(defaults, "M_Mishi_FxMutate")
-        build_distort(defaults, "M_Mishi_FxDistort")
+    everything = force or have != str(VERSION)
+    # A master that is only missing is built alone: building one anew takes it from under the instances of the slices
+    # imported before (the sky's master did that to a level's sky), so the others are left as they are.
+    if everything or missing:
+        log("building the effect masters (version %s -> %d, missing %s)" % (have or "none", VERSION, ", ".join(missing) or "none"))
+        for m in MASTERS:
+            if everything or m in missing:
+                builders[m]()
         with open(stamp, "w") as f:
             f.write(str(VERSION))
     return {m: unreal.load_asset("%s/%s.%s" % (mm.MATS, m, m)) for m in MASTERS}
@@ -365,7 +415,11 @@ def make_instance(name, d, lookup, masters, folder, info=None, aura_alpha=None):
     """aura_alpha: for a material only a looping action (a buff's aura) uses, the most opaque its particles ever are."""
     kind = kind_of(d)
     blend = blend_of(d)
-    master = masters[{"distort": "M_Mishi_FxDistort", "mutate": "M_Mishi_FxMutate", "default": "M_Mishi_FxDefault"}.get(kind)
+    # (a screen normal map with a strength of 0 pushes nothing: the plain master)
+    screen = (kind == "mutate" and d.get("textures", {}).get("_DistortNormalMap") in lookup
+              and d.get("floats", {}).get("_ScreenDistortStrength", 0.0) > 0.0)
+    master = masters[{"distort": "M_Mishi_FxDistort", "mutate": "M_Mishi_FxMutateScreen" if screen else "M_Mishi_FxMutate",
+                      "default": "M_Mishi_FxDefault"}.get(kind)
                      or ("M_Mishi_FxMaster_Add" if blend == "add" else "M_Mishi_FxMaster_Alpha")]
     inst = "MI_fx_" + mm.safe_name(name)
     path = "%s/%s" % (folder, inst)
@@ -445,8 +499,10 @@ def make_instance(name, d, lookup, masters, folder, info=None, aura_alpha=None):
         vector("Mutate", (1.0 if distort_on else 0.0, f.get("_DistortStrength", 0.5), 1.0 if dissolve_on else 0.0, 1.0 if mask_on else 0.0))
         e = c.get("_Emissive", [0, 0, 0, 1])
         vector("Emissive", (e[0], e[1], e[2], 1.0))
-        if "_DistortNormalMap" in textures:
-            unreal.log_warning("[MISHI] %s bends the picture behind it (MutateDistortion's screen normal map): not drawn" % name)
+        if screen:
+            tex("ScreenNormalMap", "_DistortNormalMap")
+            vector("ScreenST", st4("_DistortNormalMap"))
+            vector("Screen", (f.get("_ScreenDistortStrength", 0.5), f.get("_ScreenDistortFlowSpeed", 0.0), 0, 0))
     else:
         scalar("SoftDistance", 0.01)
         tex("BaseMap", "_BaseMap", "_MainTex")

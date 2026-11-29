@@ -21,6 +21,7 @@ while i < len(args):
         prefixes.append(args[i]); i += 1
 t = json.load(open(timeline, encoding="utf-8"))
 shots, total = t["shots"], t["frames"]
+fps = float(t.get("fps") or 30.0)            # (a film recorded before the timeline said: 30)
 picks = []
 for k, s in enumerate(shots):
     if prefixes and not any(s["name"].startswith(p) for p in prefixes):
@@ -33,7 +34,7 @@ h = width * 9 // 16
 rows = (len(picks) + cols - 1) // cols
 sheet = Image.new("RGB", (cols * width, rows * h), (20, 20, 24))
 for n, (f, label) in enumerate(picks):
-    raw = subprocess.run([r"D:\Program Files\ffmpeg\bin\ffmpeg.exe", "-loglevel", "error", "-ss", "%.4f" % (f / 30.0), "-i", film, "-frames:v", "1",
+    raw = subprocess.run([r"D:\Program Files\ffmpeg\bin\ffmpeg.exe", "-loglevel", "error", "-ss", "%.4f" % (f / fps), "-i", film, "-frames:v", "1",
                           "-vf", "scale=%d:%d" % (width, h), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True).stdout
     if len(raw) != width * h * 3:
         continue

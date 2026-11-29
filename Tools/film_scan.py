@@ -11,7 +11,8 @@ W, H = 160, 90
 raw = subprocess.run([r"D:\Program Files\ffmpeg\bin\ffmpeg.exe", "-loglevel", "error", "-i", film, "-vf", "scale=%d:%d" % (W, H), "-pix_fmt", "gray",
                       "-f", "rawvideo", "-"], capture_output=True).stdout
 frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, H, W).astype(np.float32) / 255.0
-shots = json.load(open(timeline, encoding="utf-8"))["shots"]
+t = json.load(open(timeline, encoding="utf-8"))
+shots, fps = t["shots"], float(t.get("fps") or 30.0)
 
 
 def shot_of(f):
@@ -40,5 +41,5 @@ for i, share in bad + [(None, 0)]:
     elif i is not None and i == prev + 1:
         prev, top = i, max(top, share)
     else:
-        print("  frames %d-%d (%.2f s, %d frames) widest %.0f %% of the picture, shot %s" % (start, prev, start / 30.0, prev - start + 1, top * 100, shot_of(start)))
+        print("  frames %d-%d (%.2f s, %d frames) widest %.0f %% of the picture, shot %s" % (start, prev, start / fps, prev - start + 1, top * 100, shot_of(start)))
         start, prev, top = i, i, share
