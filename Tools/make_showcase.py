@@ -45,7 +45,7 @@ ACTIONS = [
     ("ur", "UR 姿态", "idle_ur01", None, (5.0, 5.0)),
 ]
 # what the panel calls her: the heroine and the suit's name in the game (BattleSuitName: suit_Ines_8, suit_Ines_6, suit_Luf_5)
-TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审音者（a06）", "g05": "露芙 · 丰收圣女（g05）",
+TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审音者（a06）", "g05": "露妃 · 丰收圣女（g05）",
           # (the game's BattleSuitName: suit_Lynn_8_name = 赤血霸王 / Crimson Overlord; Lynn's models are the j ones)
           "j08": "琳恩 · 赤血霸王（j08）"}
 # the skill sheet's actions that drive each part
