@@ -30,6 +30,7 @@ import mishi_fbx  # noqa: E402
 import mishi_sky  # noqa: E402
 
 # the buttons, in order: (trigger, label, part, what follows a one-shot, seconds the auto mode stays when the part loops)
+CLIP_ALIASES = {"react_01": ("recat_01",), "react_02": ("recat_02",)}     # the game's own misspellings of a clip's name
 ACTIONS = [
     ("stance", "战斗站姿", "idle_01", None, (3.0, 4.0)),          # battle stance
     ("show", "展示", "idle_02", None, (5.0, 5.0)),                          # showcase idle
@@ -44,7 +45,9 @@ ACTIONS = [
     ("ur", "UR 姿态", "idle_ur01", None, (5.0, 5.0)),
 ]
 # what the panel calls her: the heroine and the suit's name in the game (BattleSuitName: suit_Ines_8, suit_Ines_6, suit_Luf_5)
-TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审音者（a06）", "g05": "露芙 · 丰收圣女（g05）"}
+TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审音者（a06）", "g05": "露芙 · 丰收圣女（g05）",
+          # (the game's BattleSuitName: suit_Lynn_8_name = 赤血霸王 / Crimson Overlord; Lynn's models are the j ones)
+          "j08": "琳恩 · 赤血霸王（j08）"}
 # the skill sheet's actions that drive each part
 SHEET_ACTION = {"skill_01": "skill1", "skill_02": "skill2", "skill_03": "skill3", "hurt": "hurt", "die": "die"}
 # The unit's looping buff timeline - the "ur" aura of an ultra-rare suit: flames and sparks round her, FX_H_demonize_ur on the
@@ -473,6 +476,12 @@ def main():
         with open(os.path.join(d, show["sheet"]), encoding="utf-8") as f:
             sheet = {a["name"]: a for a in json.load(f).get("actions", [])}
     clips = {c["name"]: c for c in show["clips"]}
+    # a part under its usual name played by a clip the game named otherwise (Lynn's j08 has "recat_01" / "recat_02")
+    clip_of = {}
+    for name, aliases in CLIP_ALIASES.items():
+        alias = next((a for a in aliases if a in clips), None)
+        if name not in clips and alias:
+            clips[name], clip_of[name] = clips[alias], alias
     sounds = show.get("sounds", {})
 
     phases, rules, parts, cues, seen = [], [], [], {}, set()
@@ -481,7 +490,7 @@ def main():
         if name in seen or name not in clips:
             return
         seen.add(name)
-        parts.append({"name": name, "female_clip": name, "male_clip": None, "loop": loop, "speed": 1.0, "duration": clips[name]["length"],
+        parts.append({"name": name, "female_clip": clip_of.get(name, name), "male_clip": None, "loop": loop, "speed": 1.0, "duration": clips[name]["length"],
                       "next": nxt or "", "exit_time": 1.0 if loop else 0.97, "blend": 0.25, "phase": phase, "female_fx": None, "male_fx": None})
         action = sheet.get(SHEET_ACTION.get(name, ""))
         marks = []

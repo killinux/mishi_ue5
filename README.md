@@ -39,7 +39,8 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 | `Tools/still_noise.py` / `shots_noise.json` | 定住一个姿势连拍 N 帧，量画面自己的闪动和细节（比较抗锯齿 / 降噪方案用） |
 | `Tools/check_tracks.py` / `check_parents.py` | 体检：动作轨道里的阶梯、镜像骨骼、手腕错位（导入前，系统 Python）/ 丢了父级的材质实例（编辑器里跑） |
 | `Tools/film_scan.py` / `film_jitter.py` / `film_sheet.py` | 成片检查：被挡住的帧 / 帧间跳变 / 拼版 |
-| `Tools/make_angles_tour.py` / `tour_captions.py` | 一个动作的多机位影片：写分镜表（每个机位把动作完整放一遍）/ 把每个镜头的标题写进成片 |
+| `Tools/film.py` / `film.cmd` | **自己做多机位视频**：选服装和动作，一条命令从分镜到成片（见"自己做一个动作的多机位视频"） |
+| `Tools/make_angles_tour.py` / `tour_captions.py` / `film_check.py` | 一个动作的多机位影片：写分镜表（每个机位把动作完整放一遍）/ 把每个镜头的标题写进成片 / 查镜头擦到舞台的帧 |
 | `Tools/make_showcase.py` / `mishi_sky.py` | 展示切片：Unity 导出的原始数据 → `slice.json`（含骨骼布料的配置、特效索引）/ 把舞台的天空盒烘焙成一张经纬图 |
 | `Tools/mishi_fx.py` | 技能特效的材质：游戏四个粒子着色器的母材质（代码生成）+ 每个游戏材质一个实例 |
 | `Config/` | 硬件光追 Lumen + 虚拟阴影、路径追踪、无烘焙光照、手动曝光、TSR 100%、SM6；默认地图和 GameMode；传统 FBX 导入；动画默认 60 fps；Python 远程执行 |
@@ -392,8 +393,9 @@ URP 灯光强度 × π = UE 的 lux / candela（URP 的漫反射没有 1/π）�
 录片时游戏没有声音设备，但把"哪一帧开始放哪个声音"写进 `timeline.json`，`tour_audio.py` 据此用 ffmpeg
 合成和游戏里一样的音轨（语音被下一句打断、部位音效循环到下一段、BGM 垫底）。
 `ue.ps1 tour` 的选项：`-Fps 60`（默认 30。动作片段和烘焙的特效本来是 60 帧的，按 30 录等于隔一帧丢一帧，快动作用 60）；
-`-Lufs -16`（整条音轨用一个增益提到这个响度，峰值留 1 dB——按游戏自己的音量混出来约 −21 LUFS，在电脑上放偏小）；
-分镜表里 `"voice": false` 的机位不放语音，音效照放。帧率写在 `timeline.json` 的 `fps` 里，后面的工具都读它。
+`-Lufs -16`（整条音轨用一个增益提到这个响度，超过 −1 dBFS 的几个峰——命中声的一两毫秒——由限幅器压住。按游戏自己的音量
+混出来约 −21 LUFS，在电脑上放偏小。原来增益只提到最响的峰碰 −1 dBFS 为止，a08 的片子因此停在 −19 LUFS，比 a06 小 3 dB）；
+分镜表里 `"voice": false` 的机位不放语音，音效照放（有的服装把台词当技能音效放，文件名 `vo_...` 的音效也算语音：琳恩 j08）。帧率写在 `timeline.json` 的 `fps` 里，后面的工具都读它。
 
 成片的三个检查（系统 Python，要 numpy / Pillow；录完后 `Saved\MishiTour\<切片>\timeline.json` 还在，逐帧图已删，所以都从 mp4 里读）：
 
@@ -442,7 +444,7 @@ powershell -File Tools\ue.ps1 shots -Slice <id>_s01 -Tag look
 powershell -File Tools\ue.ps1 shots -Slice <id>_s01 -Tag fx -Shots Tools\shots_<id>_s01_fx.json
 ```
 
-Unity 工程里**还没有**的服装（a06 就是）先从游戏安装目录还原，步骤是 `roe_fighter_unity2` 的 README"加一个角色的步骤"，工具在
+Unity 工程里**还没有**的服装（a06、j08 就是）先从游戏安装目录还原，步骤是 `roe_fighter_unity2` 的 README"加一个角色的步骤"，工具在
 `mishi\tools` 里都有（都在 PowerShell 里跑；`import_*.py` 要等 Unity 没在运行时再跑）：
 
 ```powershell
@@ -460,7 +462,14 @@ python tools\roe_showcase.py a06                                                
 .\tools\unity_batch.ps1 -Method RoeFighter.EditorTools.RoeFighterBuilder.BuildAll -Graphics -Extra '-roeChars','a06'
 ```
 
-之后和上面一样导出。这两个切片遇到并修掉的：
+这一串（Unity 没开着的时候）也可以一条命令跑完：`python _work\scratch\rip_outfit_chain.py j08 suit_lynn_8`（本地脚本，不在仓库里；
+它自己开、关 AssetRipper）。之后和上面一样导出。这几个切片遇到并修掉的：
+
+- **琳恩 · 赤血霸王（j08，11-29 用户："再做一个赤雪霸王 琳恩的"；游戏里叫"赤血霸王"，`suit_Lynn_8`，琳恩的模型是 j 开头的）**：
+  游戏把她两个互动动作的片段名拼错成 `recat_01` / `recat_02`，按名字找 `react_01` 找不到，切片原来只有 7 个按钮——
+  `make_showcase.py` 的 `CLIP_ALIASES` 认这两个错名。她没有 UR 姿态。前片（`Skirt_L_01` / `Skirt_R_01`，921 个共用顶点）按一片布解算。
+  游戏材质缓存（`E:\game_export\RiseOfEros\_meta\_hq_materials`）里没有 j08：导入时警告"no game material data"，角色贴图
+  全部用切片自己 `textures\` 里 Unity 导出的那份，看下来材质都对。
 
 - g05 的骨架**没有 `Root` 节点**，两足骨架直接挂在模型根上，导出器原来找不到模型根（`ExportActor` 现在两种都认）。
 - a06 的武器（古琴 `wp_a_06`）的贴图不在游戏材质缓存里（缓存只导出它自己用到的材质的贴图）——`import_slice.py` 找不到时
@@ -530,8 +539,38 @@ python Tools\tour_captions.py out\a06_s01_tour_angles.mp4 Saved\MishiTour\a06_s0
   片尾 1 秒淡出（`tour_captions.py --fade-in / --fade-out`，画面和声音一起）。
 - 分镜表里的 `label` 游戏不读；`tour_captions.py` 按 `timeline.json` 里每个镜头的起始帧把它叠在画面左下角（字用 Pillow 画成
   小图，ffmpeg `overlay` 按时间段显示）。字是录完以后加的，改标题不用重录；`--names` 给没有标题的镜头标上镜头名（检查用的拷贝）。
-- 别的展示切片、别的动作是同样的写法（`python Tools\make_angles_tour.py Import\g05_s01 --action skill2`）；只在 a06 的大招上录过，
-  机位里和舞台边缘、古琴有关的取舍是 a06 的。
+- 别的展示切片、别的动作：`python Tools\film.py <切片> [<动作>]`，见下。
+
+**自己做一个动作的多机位视频**（11-29 用户："顺带写一个制作视频的脚本，下次我可以自己选做哪个"）：
+
+```powershell
+cd E:\code\othercode\mishi_ue5
+python Tools\film.py                    # 列出能做的服装和动作，问选哪个（回车 = 第一套 / 大招）
+python Tools\film.py g05_s01            # 直接做这一套的大招
+python Tools\film.py a06_s01 skill1     # 别的动作：react1 react2 skill1 skill2 skill3 hurt
+python Tools\film.py a08_s01 --preview  # 先出一版 960×540 的小样（约 3 分钟）看机位
+```
+
+或者双击工程目录下的 `film.cmd`。脚本依次做：写分镜表（`make_angles_tour.py`）、看显卡（剩的显存不到约 6 GB 先问一句）、
+离屏录制（`ue.ps1 tour`，60 帧，音轨 −16 LUFS）、写机位名和淡入淡出（`tour_captions.py`）、查镜头有没有擦到舞台上的东西
+（`film_check.py`）、打开成片。成片 `out\<切片>\<服装>_<动作>_多机位.mp4`，没有字的版本 `out\<切片>_tour_angles[_<动作>].mp4`。
+1080p 60 帧、一个 5 秒的大招（10 个机位，约 64 秒的片子）录 6 – 7 分钟，录的时候逐帧图临时占 25 GB 左右，编码完删掉。
+选项：`--fps 30`、`--height 720 / 1440 / 2160`、`--no-captions`、`--no-open`、`--yes`（显卡忙也照录）。
+
+- 结尾提示"有 N 处画面突然变糊或变黑，只出现在一个机位里"：那个机位的镜头在她动起来以后擦到了舞台边上的柱子或栏杆。
+  在 `Tools\make_angles_tour.py` 的 `OWN` 里给这套服装把那个机位的 `zoom` 调小（拉近），再做一次。同一时刻几个机位都糊的是
+  招式自己的闪光，不用管。`python Tools\film_check.py <成片> <timeline.json> [<分镜表>] --sheets <名字>` 单独查、出拼版。
+- `OWN`：某套服装要和默认不一样的机位。现在有：a06 的上半身近景（越过古琴拍）；a08 的左侧 / 右侧 / 环绕拉近（她放大招时会走动，
+  默认距离下镜头擦到舞台两边的柱子）；g05 的腰臀近景改从左前方拍（从后面只拍到她的长发）；j08 的左侧拉近（她砸地后回位时
+  镜头擦到舞台左边的柱子，整幅画面糊 8 帧）。
+- **跟骨骼的机位只上下跟 80 cm**（`"band"`：高机位、上半身近景、腰臀近景）：琳恩的大招旋身跃起 3.1 m（胯部最快每秒 15 m）、
+  在空中停 0.4 秒再砸地，原来镜头跟着骨骼（滞后 0.2 秒）追上去，她砸回地面时近景还对着天空。现在她跃出画面上方、再砸回
+  画面里。a06 / a08 / g05 的大招上下都在 0.66 m 以内，这个范围对它们没有影响。
+- 做好的：`out\a06_s01\05_审音者_大招_多机位_第二版.mp4`、`out\a08_s01\嫉妒女神_大招_多机位.mp4`、
+  `out\g05_s01\丰收圣女_大招_多机位.mp4`、`out\j08_s01\赤血霸王_大招_多机位.mp4`（11-29，后三条用 `film.py` 做的）。
+- 舞台 s01 两边的柱子离她站的地方只有 4 米左右：4 米远的机位只适合原地不动的招式。
+- **镜头躲障碍物要当帧躲开**：原来是 0.05 秒内"收进来"，这 3 帧镜头在柱子里面——画面全黑（a08 的环绕里出现过）。现在当帧就
+  收到障碍物前面（`AMishiCameraPawn::UpdatePose`），代价是那一下会跳；退出去仍然是慢慢的。
 
 **天空**：舞台的天空盒是立方体贴图 × 4.59，游戏在它上面盖了一条雾色带，从地平线一直盖到仰角 41°、浓度 86% ——
 所以游戏里平视过去天空是一片平的浅蓝，底下的画（云海、雪山、贴着地平线的太阳）根本看不到。`mishi_sky.py`

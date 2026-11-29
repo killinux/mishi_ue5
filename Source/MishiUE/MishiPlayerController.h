@@ -76,6 +76,9 @@ private:
 		bool bUp = false;                 // the picture's up along a direction of the bone's own axes instead of the world's
 		FVector Up = FVector::UpVector;   // ([1, 0, 0] on the head bone: her face upright in the picture however she lies)
 		float Distance = 60.f;            // cm from the bone
+		float Band = 0.f;                 // "band": cm the bone view's target may follow the bone up or down from where the shot
+		                                  // started (0: all the way).  A leap of three metres leaves a close view behind it,
+		                                  // looking at the sky; with a band she leaves the frame at the top and comes back
 		FString Command;                  // a console command run when the shot starts (look-dev experiments)
 		float Drift = 0.f;                // degrees a second the orbit turns during the shot (a film's slow move)
 		float Rise = 0.f;                 // orbit height a second
@@ -135,6 +138,7 @@ private:
 	bool bShotStart = false;
 	bool bPhasePending = false;                // the shot's "phase" waits for its "delay"
 	FVector ShotAt = FVector::ZeroVector;      // a bone shot looks here: the bone's place, followed softly
+	double ShotBaseZ = 0.0;                    // ... and its height when the shot started (the band's middle)
 	FVector ShotDir = FVector::ForwardVector;  // from there to the camera, and the picture's up: the bone's axes in the world,
 	FVector ShotUp = FVector::UpVector;        // followed slowly (the camera does not swing with every nod of a head)
 	int32 ShotQuitFrames = 0;

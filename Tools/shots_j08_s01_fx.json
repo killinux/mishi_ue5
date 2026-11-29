@@ -1,0 +1,202 @@
+[
+ {
+  "name": "_stance",
+  "phase": 0,
+  "seconds": 1.5,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "skill1_00_0.35s",
+  "seconds": 0.35,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9,
+  "phase": 4
+ },
+ {
+  "name": "skill1_01_0.75s",
+  "seconds": 0.4,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill1_02_1.50s",
+  "seconds": 0.75,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill1_03_1.62s",
+  "seconds": 0.12,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill1_04_2.50s",
+  "seconds": 0.88,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill1_05_3.15s",
+  "seconds": 0.65,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "_skill1_end",
+  "seconds": 1.55,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "skill2_00_0.35s",
+  "seconds": 0.35,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9,
+  "phase": 5
+ },
+ {
+  "name": "skill2_01_0.47s",
+  "seconds": 0.12,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_02_0.95s",
+  "seconds": 0.48,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_03_1.07s",
+  "seconds": 0.12,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_04_1.67s",
+  "seconds": 0.6,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_05_2.40s",
+  "seconds": 0.73,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_06_2.52s",
+  "seconds": 0.12,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_07_3.53s",
+  "seconds": 1.01,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_08_4.32s",
+  "seconds": 0.79,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "_skill2_end",
+  "seconds": 1.55,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "skill3_00_0.35s",
+  "seconds": 0.35,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9,
+  "phase": 6
+ },
+ {
+  "name": "skill3_01_0.88s",
+  "seconds": 0.53,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill3_02_1.75s",
+  "seconds": 0.87,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill3_03_1.87s",
+  "seconds": 0.12,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill3_04_3.00s",
+  "seconds": 1.13,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill3_05_3.90s",
+  "seconds": 0.9,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "_skill3_end",
+  "seconds": 1.55,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ }
+]

@@ -1,6 +1,7 @@
 """One action of a showcase slice filmed from several sides, one pass after the other - the storyboard for `ue.ps1 tour`
 (user 11-28: "审音者的大招，多个角度帮我做个视频"; 11-29, after a look at the first film: "全做"):
 
+    python Tools/film.py [<slice> [<action>]]       does all of the below in one go, and asks which where it is not told
     python Tools/make_angles_tour.py Import/a06_s01 [--action skill3] [--out Tools/tour_a06_s01_angles.json]
     powershell -File Tools\\ue.ps1 tour -Slice a06_s01 -Shots Tools\\tour_a06_s01_angles.json -Tag angles -ResX 1920 -ResY 1080 -Fps 60 -Lufs -16
     python Tools/tour_captions.py out/a06_s01_tour_angles.mp4 Saved/MishiTour/a06_s01/timeline.json Tools/tour_a06_s01_angles.json <out.mp4> --fade-in 0.4 --fade-out 1.0
@@ -41,21 +42,67 @@ ANGLES = [
     ("low", "低机位", {"yaw": 340, "y": 0.1, "zoom": 1.1}),
     # from above her front-left, looking at a point two metres ahead of her: where what she plays flies to.  (A level view
     # from the side that holds her AND the place of the hits, six metres ahead, has the stage's pillars before the lens.)
-    ("high", "高机位 · 俯拍", {"bone": "Bip001", "offset": [0, 150, 0], "yaw": 320, "y": 0.8, "zoom": 1.8}),
-    # over the guqin from her front-left: her hands on the strings (from straight ahead its side filled the lower half)
-    ("close_up", "上半身近景", {"bone": "Bip001-Spine2", "offset": [0, 0, 10], "yaw": 345, "y": 0.68, "zoom": 0.6, "shake": 0.6}),
-    ("close_hip", "腰臀近景", {"bone": "Bip001-Pelvis", "yaw": 225, "y": 0.5, "zoom": 0.6, "ev": 0.5, "shake": 0.6}),
+    # (the views round a bone follow it up and down by 80 cm at the most - "band": Lynn's ultimate leaps three metres and
+    # slams down, and a close view that followed the bone was left looking at the sky while she was on the ground; the
+    # ultimates of a06, a08 and g05 stay within 66 cm, so the band changes nothing for them)
+    ("high", "高机位 · 俯拍", {"bone": "Bip001", "offset": [0, 150, 0], "yaw": 320, "y": 0.8, "zoom": 1.8, "band": 80}),
+    ("close_up", "上半身近景", {"bone": "Bip001-Spine2", "offset": [0, 0, 10], "yaw": 20, "y": 0.55, "zoom": 0.55, "shake": 0.6, "band": 80}),
+    ("close_hip", "腰臀近景", {"bone": "Bip001-Pelvis", "yaw": 225, "y": 0.5, "zoom": 0.6, "ev": 0.5, "shake": 0.6, "band": 80}),
     # round her from behind her left shoulder, past her right side, to her front-left as the film ends: 290 degrees, not the
     # whole circle.  On her left the stage ends four metres from her (a rail, 82 x 956 x 262 cm, and a post in front of it,
     # 50 x 277 x 50): a lens that sweeps through there has the post fade out before it, but for a third of a second its
     # dithered remains, a hand from the lens, blur the whole picture (found with -MishiCamDebug: "obj008 ... slender d23").
     ("orbit", "环绕", {"yaw": 250, "y": 0.5, "zoom": 1.25, "sweep": -290}),
 ]
+# What a slice's own outfit, weapon or place asks for instead of the default view of that name ({} entries replace the view;
+# None drops the pass).  Looked at in a preview film of that slice.
+OWN = {
+    "a06_s01": {
+        # over the guqin from her front-left: her hands on the strings (from straight ahead its side filled the lower half)
+        "close_up": {"bone": "Bip001-Spine2", "offset": [0, 0, 10], "yaw": 345, "y": 0.68, "zoom": 0.6, "shake": 0.6, "band": 80},
+    },
+    "a08_s01": {
+        # she steps about in her ultimate: at the default 1.2 the lens came within reach of the post at the stage's left edge
+        # for a moment (the whole picture soft for eight frames at 4.7 s)
+        "left": {"yaw": 285, "y": 0.45, "zoom": 1.05},
+        # ... and on her right a sweep at 1.25 went through a post there (59 x 31 x 251 cm: three black frames - the lens
+        # inside it until the camera had come in front; the camera comes in at once now, a jump instead).  Nearer, for both.
+        "right": {"yaw": 105, "y": 0.45, "zoom": 1.1},
+        "orbit": {"yaw": 250, "y": 0.5, "zoom": 1.05, "sweep": -290},
+    },
+    "g05_s01": {
+        # from behind her hair hangs over everything below the shoulders: her hips from her front-left instead
+        "close_hip": {"bone": "Bip001-Pelvis", "yaw": 335, "y": 0.5, "zoom": 0.7, "shake": 0.6, "band": 80},
+    },
+    "j08_s01": {
+        # as a08's: when she comes back from where her leap took her, the left view at 1.2 had the post at the stage's left
+        # edge fading right before the lens (the whole picture soft for eight frames at 4.0 s)
+        "left": {"yaw": 285, "y": 0.45, "zoom": 1.05},
+    },
+}
 OPEN = {"yaw": 330, "y": 0.25, "zoom": 1.0, "drift": 4.0}      # the stance the film opens on (and what sets the stance)
 OPEN_SECONDS = 1.2
 LEAD = 0.6            # seconds of the stance before the action
 TAIL = 0.4            # seconds in the stance after the action, before the next cut
 END = 1.4             # ... and more of it after the last pass (the film fades out over it)
+# the actions a film can be made of: what plays once and comes back to a standing pose
+ACTIONS = ("react1", "react2", "skill1", "skill2", "skill3", "hurt")
+
+
+def actions(s):
+    """[(trigger, label, seconds)] of a slice's (slice.json) one-shot actions."""
+    out = []
+    for k, p in enumerate(s.get("phases", [])):
+        part = next((x for x in s["parts"] if x["phase"] == k and not x["loop"]), None)
+        if p["trigger"] in ACTIONS and part:
+            out.append((p["trigger"], p.get("label") or p["trigger"], part["duration"] * part["exit_time"] / max(part["speed"], 1e-6) + part["blend"]))
+    return out
+
+
+def board_path(slice_dir, action="skill3"):
+    """Where a slice's storyboard for an action is kept: the ultimate's is tour_<slice>_angles.json."""
+    name = os.path.basename(slice_dir.rstrip("/\\"))
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "tour_%s%s_angles.json" % (name, "" if action == "skill3" else "_" + action))
 
 
 def main():
@@ -65,16 +112,23 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--only", nargs="*", help="names of the passes to keep (a quick look at a few)")
     a = ap.parse_args()
-    d = a.slice_dir.rstrip("/\\")
+    out, total, said = write(a.slice_dir, a.action, a.out, a.only)
+    print(said)
+
+
+def write(slice_dir, action="skill3", out=None, only=None):
+    """Write the storyboard; returns (its path, the film's seconds, a line about it)."""
+    d = slice_dir.rstrip("/\\")
     with open(os.path.join(d, "slice.json"), encoding="utf-8") as f:
         s = json.load(f)
     triggers = [p["trigger"] for p in s["phases"]]
-    if a.action not in triggers:
-        sys.exit("%s has no action %s (it has: %s)" % (d, a.action, ", ".join(triggers)))
-    phase = triggers.index(a.action)
+    if action not in triggers:
+        sys.exit("%s has no action %s (it has: %s)" % (d, action, ", ".join(triggers)))
+    phase = triggers.index(action)
     part = next(p for p in s["parts"] if p["phase"] == phase and not p["loop"])
     length = part["duration"] * part["exit_time"] / max(part["speed"], 1e-6) + part["blend"]
-    angles = [x for x in ANGLES if not a.only or x[0] in a.only]
+    own = OWN.get(os.path.basename(d), {})
+    angles = [(n, label, own.get(n, view)) for n, label, view in ANGLES if own.get(n, view) is not None and (not only or n in only)]
     shots = []
     if "stance" in triggers:
         shots.append(dict({"name": "open", "label": "", "phase": triggers.index("stance"), "seconds": OPEN_SECONDS, "cmd": "r.ExposureOffset 0"}, **OPEN))
@@ -90,12 +144,12 @@ def main():
             shot["voice"] = False
         shot.update(view)
         shots.append(shot)
-    out = a.out or os.path.join(os.path.dirname(os.path.abspath(__file__)), "tour_%s_angles.json" % os.path.basename(d))
+    out = out or board_path(d, action)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write("[\n" + ",\n".join("  " + json.dumps(x, ensure_ascii=False) for x in shots) + "\n]\n")
     total = sum(x["seconds"] for x in shots)
-    print("%s: %s (%s, %.2f s) from %d sides, %.1f s of film -> %s" % (
-        os.path.basename(d), s["phases"][phase].get("label", a.action), part["name"], length, len(angles), total, out))
+    return out, total, "%s: %s (%s, %.2f s) from %d sides, %.1f s of film -> %s" % (
+        os.path.basename(d), s["phases"][phase].get("label", action), part["name"], length, len(angles), total, out)
 
 
 if __name__ == "__main__":

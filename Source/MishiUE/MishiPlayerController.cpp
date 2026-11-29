@@ -247,6 +247,7 @@ void AMishiPlayerController::StartShots(const FString& File)
 			S.Up = FVector((*UpAxis)[0]->AsNumber(), (*UpAxis)[1]->AsNumber(), (*UpAxis)[2]->AsNumber());
 		}
 		if (O->TryGetNumberField(TEXT("distance"), N)) S.Distance = float(N);
+		if (O->TryGetNumberField(TEXT("band"), N)) S.Band = float(N);
 		O->TryGetStringField(TEXT("cmd"), S.Command);
 		if (O->TryGetNumberField(TEXT("drift"), N)) S.Drift = float(N);
 		if (O->TryGetNumberField(TEXT("rise"), N)) S.Rise = float(N);
@@ -458,7 +459,11 @@ void AMishiPlayerController::StepShots(float DeltaTime)
 		if (Body->GetBoneIndex(Bone) == INDEX_NONE && C->GetHim() && C->GetHim()->GetBoneIndex(Bone) != INDEX_NONE)
 			Body = C->GetHim();
 		const FQuat Q = Body->GetBoneQuaternion(Bone);
-		const FVector At = Body->GetBoneLocation(Bone) + S.BoneOffset + Q.RotateVector(S.BoneOffsetLocal);
+		FVector At = Body->GetBoneLocation(Bone) + S.BoneOffset + Q.RotateVector(S.BoneOffsetLocal);
+		if (bShotStart)
+			ShotBaseZ = At.Z;
+		else if (S.Band > 0.f)
+			At.Z = FMath::Clamp(At.Z, ShotBaseZ - S.Band, ShotBaseZ + S.Band);
 		if (bShotStart)
 		{
 			ShotAt = At;

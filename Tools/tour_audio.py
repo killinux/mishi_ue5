@@ -75,8 +75,13 @@ def main():
                     mute.append((shots[k]["frame"], shots[k + 1]["frame"] if k + 1 < len(shots) else timeline["frames"] + 1))
         else:
             print("tour audio: %s is not this film's storyboard (its shots differ): no voice taken out" % args.shots)
+    # (a voice line is a "voice" event - or a skill's own sound whose file is one: some timelines play her line as a sound
+    # of the skill, vo_<name>_battle_... - Lynn's j08 does)
+    def spoken(e):
+        return bool(e.get("file")) and (e["kind"] == "voice" or os.path.basename(e["file"]).lower().startswith("vo_"))
+
     if mute:
-        kept = [e for e in events if not (e["kind"] == "voice" and e.get("file") and any(a <= e["frame"] < b for a, b in mute))]
+        kept = [e for e in events if not (spoken(e) and any(a <= e["frame"] < b for a, b in mute))]
         dropped = len(events) - len(kept)
         events = kept
 
@@ -139,9 +144,13 @@ def main():
         r = subprocess.run(cmd + ["-filter_complex_script", script, "-map", "[out]", "-c:a", "pcm_s24le", mix])
         got = loudness(args.ffmpeg, mix) if r.returncode == 0 else None
         if got:
-            gain = min(args.lufs - got[0], -1.0 - got[1])
-            said = ", %.1f LUFS and a peak of %.1f dBFS as mixed, %+.1f dB" % (got[0], got[1], gain)
-            r = subprocess.run([args.ffmpeg, "-y", "-loglevel", "error", "-i", mix, "-af", "volume=%.2fdB" % gain, "-c:a", "aac", "-b:a", "192k", args.out])
+            # The whole gain, and a limiter for the few peaks it lifts over -1 dBFS (a blow's crack, a few milliseconds).  A gain
+            # held down to the loudest peak left a08's film 3 dB under a06's: one hit 4.5 dB under full scale decided it.
+            gain = args.lufs - got[0]
+            said = ", %.1f LUFS and a peak of %.1f dBFS as mixed, %+.1f dB%s" % (got[0], got[1], gain,
+                                                                              " (peaks over -1 dBFS limited)" if got[1] + gain > -1.0 else "")
+            r = subprocess.run([args.ffmpeg, "-y", "-loglevel", "error", "-i", mix, "-af", "volume=%.2fdB,alimiter=limit=0.89:level=0:attack=2:release=60:latency=1" % gain,
+                                "-c:a", "aac", "-b:a", "192k", args.out])
         elif r.returncode == 0:
             said = ", its loudness could not be read: as mixed"
             r = subprocess.run([args.ffmpeg, "-y", "-loglevel", "error", "-i", mix, "-c:a", "aac", "-b:a", "192k", args.out])
@@ -150,7 +159,7 @@ def main():
     else:
         r = subprocess.run(cmd + ["-filter_complex_script", script, "-map", "[out]", "-c:a", "aac", "-b:a", "192k", args.out])
     print("tour audio: %.1f s at %g frames a second, %d sounds (%d voice%s, %d loops, %d one-shots)%s%s -> %s" % (
-        total, fps, len(inputs), sum(1 for e in events if e["kind"] == "voice" and e.get("file")),
+        total, fps, len(inputs), sum(1 for e in events if spoken(e)),
         " - %d taken out by the storyboard" % dropped if dropped else "",
         sum(1 for e in events if e["kind"] == "sfx" and e.get("file")), len(shots),
         ", missing %s" % sorted(set(missing)) if missing else "", said, args.out))

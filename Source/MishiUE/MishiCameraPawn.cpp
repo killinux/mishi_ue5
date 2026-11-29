@@ -503,10 +503,11 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	}
 	else if (bAvoidWalls && !bGameCam)
 	{
-		// in at once, out again gently
+		// In at once, out again gently.  At once means in this frame: with an ease on the way in, however short (it was 0.05 s),
+		// the lens sat INSIDE the thing for the frames the ease took - three black frames where an orbit round her met a post
+		// at the stage's edge.
 		const float Free = FreeFraction(Target, Pos);
-		const float Ease = Free < Pull ? 0.05f : 0.5f;
-		Pull = DeltaSeconds > 0.f && !bCut ? FMath::Lerp(Pull, Free, 1.f - FMath::Exp(-DeltaSeconds / Ease)) : Free;
+		Pull = Free < Pull || DeltaSeconds <= 0.f || bCut ? Free : FMath::Lerp(Pull, Free, 1.f - FMath::Exp(-DeltaSeconds / 0.5f));
 		Pos = Target + (Pos - Target) * FMath::Min(Pull, 1.f);
 	}
 	const FRotator Look = FRotationMatrix::MakeFromXZ(Target - Pos, Up).Rotator();
