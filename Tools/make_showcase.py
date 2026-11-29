@@ -183,8 +183,61 @@ def springs(d):
             sets.append(dict(preset, kind=kind + "_short", bones=[b for chain, _ in short for b in chain]))
     if not sets:
         return None
+    panels(sets, fbx, bones, parents)
     colliders = body_colliders(fbx, sets, bones, parents) if fbx else [dict(c) for c in SPRING_COLLIDERS]
     return {"wind": WIND, "colliders": colliders, "sets": sets}
+
+
+PANEL_SHARED = 8      # vertices skinned to both chains, at the least, for the two to carry one piece of cloth
+
+
+def panels(sets, fbx, bones, parents):
+    """A set keeps its "panel_gap" only where the chains it would pair really carry ONE piece of cloth.
+
+    The game module pairs two chains of a set whose roots are nearer than the gap and lets the cloth between them collide
+    (a06's front panel: the knee came through between its two chains).  Near roots are not enough: a08's skirt is a left
+    piece and a right piece on chains 11 cm apart at the waist, with her legs' gap between them - nothing to collide there.
+    What says "one piece" is the mesh: vertices skinned to both chains."""
+    if not fbx:
+        for s in sets:
+            s.pop("panel_gap", None)
+        return
+    place = {k: np.array(v) for k, v in fbx["bones"].items()}
+
+    def skinned(chain):
+        out = set()
+        for k, m in enumerate(fbx["meshes"]):
+            for b in chain:
+                if b in m["weights"]:
+                    idx, w = m["weights"][b]
+                    out.update((k, int(i)) for i, x in zip(idx, w) if x > 0.05)
+        return out
+
+    for s in sets:
+        gap = s.get("panel_gap", 0.0) * 100.0
+        if gap <= 0.0:
+            continue
+        chains = [c for c in chains_of(s["bones"], bones, parents) if c[0] in place]
+        pairs = {}
+        for i, c in enumerate(chains):
+            best, apart = None, gap
+            for j, other in enumerate(chains):
+                if j != i and len(other) == len(c):
+                    dist = float(np.linalg.norm(place[other[0]] - place[c[0]]))
+                    if dist < apart:
+                        best, apart = j, dist
+            if best is not None:
+                pairs[frozenset((i, best))] = apart
+        said = []
+        for pair, apart in pairs.items():
+            i, j = sorted(pair)
+            shared = len(skinned(chains[i]) & skinned(chains[j]))
+            said.append((shared >= PANEL_SHARED, "%s + %s (%.1f cm apart, %d vertices skinned to both)" % (chains[i][0], chains[j][0], apart, shared)))
+        if said and all(ok for ok, _ in said):
+            print("bone cloth, %s: one panel between %s" % (s["kind"], "; ".join(text for _, text in said)))
+        else:
+            s.pop("panel_gap", None)
+            print("bone cloth, %s: no panels - %s" % (s["kind"], "; ".join(text for _, text in said) or "no two chains hang within %.0f cm" % gap))
 
 
 def body_colliders(fbx, sets, bones, parents):
