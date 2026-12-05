@@ -8,6 +8,7 @@ so the main bones are renamed (pelvis -> Bip001 Pelvis ...); the motion's curves
 """
 import bpy, os, sys, glob, json, math
 import numpy as np
+from mathutils import Matrix
 import addon_utils
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -46,10 +47,73 @@ RENAME_MATS = {   # neutral slot names (the importer picks special masters by wo
     "MI_PCF_005_Foot": "fiona_005_foot", "MI_PCF_Lower01": "fiona_lower", "PCF_005_Hand": "fiona_005_hand",
     "MI_PCF_Hand01": "fiona_hand", "PCF_005_Head": "fiona_005_head", "PCF_005_Onepiece2": "fiona_005_onepiece2",
     "PCF_005_Onepiece": "fiona_005_onepiece", "MI_PCF_Upper01": "fiona_upper",
+    "MI_LongSword_001": "fiona_sword", "MI_Shield_001": "fiona_shield",
 }
 
 arm = bpy.data.objects["PCF_005_rig"]
 meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+
+# ------------------------------------------------------------------ her sword and shield (user 12-05: "把武器也加上吧")
+# The game's own (Fiona/Weapon: SK_Longsword01, SK_Shield01 - UE Viewer .psk + textures, in <psa dir>/../fiona_weapons).
+# In the game each hangs on a socket bone of the body (its root at the bone): weapon_r in her right hand, shield_l on her
+# left forearm.  Here they become part of the body: put where the bone stands at rest, all weight on that bone.
+WEAPONS = {"SK_Longsword01": ("Longsword", "weapon_r", "MI_LongSword_001", "T_LongSword_001"),
+           "SK_Shield01": ("Shield", "shield_l", "MI_Shield_001", "T_Shield_001")}
+WDIR = os.path.join(os.path.dirname(PSA_DIR.rstrip("\\/")), "fiona_weapons", "VindictusRoot", "Character", "Player", "Fiona", "Weapon")
+
+
+def srgb_png(path, name):
+    """The game's colour map is BC6H (an .hdr: linear) - as an 8-bit sRGB image like the body's."""
+    src = bpy.data.images.load(path)
+    a = np.empty(src.size[0] * src.size[1] * 4, dtype=np.float32); src.pixels.foreach_get(a)
+    c = np.clip(a.reshape(-1, 4), 0, 1)
+    rgb = c[:, :3]
+    c[:, :3] = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(rgb, 1 / 2.4) - 0.055)
+    im = bpy.data.images.new(name, src.size[0], src.size[1], alpha=True)
+    im.colorspace_settings.name = "Non-Color"
+    im.pixels.foreach_set(c.ravel())
+    bpy.data.images.remove(src)
+    return im
+
+
+for wname, (sub, sock, mi, tex) in WEAPONS.items():
+    psk = os.path.join(WDIR, sub, wname + ".psk")
+    if not os.path.isfile(psk):
+        print("WARN no weapon", psk); continue
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.psk(filepath=psk, should_import_materials=False)
+    new = [o for o in bpy.data.objects if o not in before]
+    ob = next(o for o in new if o.type == "MESH")
+    for o in new:
+        if o.type == "ARMATURE":
+            bpy.data.objects.remove(o)
+    for m in list(ob.modifiers):
+        ob.modifiers.remove(m)
+    ob.vertex_groups.clear()
+    ob.parent = None
+    ob.matrix_world = Matrix.Identity(4)
+    ob.data.transform(arm.data.bones[sock].matrix_local)          # the weapon's root at the socket bone, armature space
+    ob.parent = arm
+    ob.matrix_parent_inverse = Matrix.Identity(4)
+    ob.matrix_basis = Matrix.Identity(4)
+    vg = ob.vertex_groups.new(name=sock)
+    vg.add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
+    mod = ob.modifiers.new("Armature", "ARMATURE"); mod.object = arm
+    mat = bpy.data.materials.new(mi); mat.use_nodes = True
+    mdir = os.path.join(WDIR, "Model")
+    for suffix in ("_D", "_N", "_ARM"):
+        f = next((os.path.join(mdir, tex + suffix + e) for e in (".png", ".hdr", ".tga") if os.path.isfile(os.path.join(mdir, tex + suffix + e))), None)
+        if f is None:
+            print("WARN no", tex + suffix); continue
+        n = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        if f.endswith(".hdr"):
+            n.image = srgb_png(f, tex + suffix + ".png")
+        else:
+            n.image = bpy.data.images.load(f); n.image.colorspace_settings.name = "Non-Color"
+    ob.data.materials.clear(); ob.data.materials.append(mat)
+    ob.name = wname
+    meshes.append(ob)
+    print("WEAPON", wname, "on", sock, len(ob.data.vertices), "verts")
 sc = bpy.context.scene
 print("UNITS", sc.unit_settings.system, sc.unit_settings.scale_length)
 
@@ -64,20 +128,25 @@ for name in CLIPS.values():
     o.sequence_names = list(r.sequences.keys())
     o.should_use_fake_user = True
     import_psa(bpy.context, r, arm, o)
-# What the game's animation graph overrides is dropped (user 12-05: "站立姿势都变形了"): the clips carry every bone's
-# TRANSLATION from the base body's skeleton, whose lengths are not this outfit's - Unreal plays them with the mesh's own
-# lengths (translation retargeting "Skeleton"), so only root and pelvis keep theirs; and the outfit's cloth / feather /
-# breast-physics bones are physics-driven in the game (their tracks hold bogus 150-degree turns) - left at the bind pose.
+# What the game's animation graph overrides is dropped (user 12-05: "站立姿势都变形了", then "胸部凹进去了"): the clips carry
+# every bone's TRANSLATION from the base body's skeleton, whose lengths are not this outfit's - Unreal plays them with the
+# mesh's own lengths, so only root and pelvis keep theirs; and of the rotations only the main skeleton's are kept.  The rest
+# are runtime-driven in the game - cloth / feather / breast physics, and the MetaHuman-style correctives (*_side_inn,
+# *_in / *_out, clavicle_pec / _scap, latissimus, bulge: pose drivers) - and their tracks hold turns made for another rest
+# frame (breast_l ~100 deg, the correctives up to 180 deg): the chest caved in.  They stay at the bind pose.
+import re
 KEEP_LOCATION = {"root", "pelvis"}
-PHYSICS = ("outfit", "breast_physics", "potion", "weapon", "hair_")
+KEEP_ROTATION = re.compile(r"^(root|pelvis|spine_0\d|neck_0\d|head|clavicle_[lr]|(upperarm|lowerarm|hand|thigh|calf|foot|ball)_[lr]"
+                           r"|(upperarm|lowerarm|thigh|calf)_twist_0\d_[lr]|(thumb|index|middle|ring|pinky)_0[1-3]_[lr]"
+                           r"|(index|middle|ring|pinky)_metacarpal_[lr])$")
 for clip, name in CLIPS.items():
     act = bpy.data.actions[name]
     act.name = clip
     dropped = 0
     for fc in list(act.fcurves):
         bone = fc.data_path.split('"')[1] if '"' in fc.data_path else ""
-        low = bone.lower()
-        if low.startswith(PHYSICS) or (fc.data_path.endswith(".location") and bone not in KEEP_LOCATION):
+        keep = bone in KEEP_LOCATION if fc.data_path.endswith(".location") else bool(KEEP_ROTATION.match(bone))
+        if not keep:
             act.fcurves.remove(fc)
             dropped += 1
     print("CLEAN", clip, "dropped", dropped, "kept", len(act.fcurves))

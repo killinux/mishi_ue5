@@ -1068,7 +1068,14 @@ powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
 - **材质**：当成场地那一类（ROE/Environment：底色、法线、MGA），走 lit / masked 母材质；眼球、头发、眉毛、睫毛的颜色是节点算出来的，
   在 Blender 里烘焙成底色图；UE 的法线绿通道先翻一次（导入时会再翻回来）；ARM -> MGA（R 金属、G 1-粗糙、B AO）。
   假眼球反光、眼影、泪腺三层半透明壳删掉了。
-- **还没有**：武器（盾和锤子不在这件衣服的模型里）、头发和裙子的物理、技能特效和语音；皮肤是通用 lit 材质，不是 ROE 那种皮肤母材质。
+- **坑：胸部凹进去**（12-05 用户："胸部凹进去了"）。不光位移，辅助骨的旋转也是按另一套骨头朝向做的（breast_l 约 100°，
+  *_side_inn、*_in/_out、clavicle_pec/scap、latissimus 这些修正骨到 180°）。现在只留主骨架的旋转（`KEEP_ROTATION` 白名单），其余停在绑定姿势。
+- **皮肤**：脸、手、上身、腿用 ROE 的皮肤母材质（`make_fiona_slice.py` 的 `SKIN`，光泽 `SKIN_GLOSS`）。
+- **眉毛**：一根根的发丝卡片，太细，硬裁切下远处看不见，贴图里把发丝加粗（`THICKEN`）。
+- **乳摇**：游戏里是运行时物理，这里给两侧 breast_physics_01..04 各加一条骨骼弹簧（`BREAST_SPRING`）。
+- **武器**：游戏里的长剑 SK_Longsword01 挂 weapon_r（右手），盾 SK_Shield01 挂 shield_l（左前臂），UE Viewer 导出到
+  `D:\vindictus_exports\fiona_weapons`；`fiona_build.py` 把它们放到挂点骨的绑定位置、权重全给那根骨，成为身体的一部分。
+- **还没有**：头发和裙子的物理、技能特效和语音。
   大招会让她跑出好几米（动作自带的位移），镜头跟着走。
 
 ## 打包成 exe
