@@ -719,11 +719,16 @@ def main():
     log("slice %s: %s, %d parts, %d placements, %d materials; steps %s%s" % (
         SLICE, slice_data.get("title"), len(slice_data["parts"]), len(placements), len(materials), ",".join(STEPS), " (force)" if FORCE else ""))
 
-    sounds = step_audio(slice_data) if "audio" in STEPS else load_sounds()
+    # a stage alone (kind "stage", Import/stage_<id>: make_showcase.py --stage): its room, materials and a level of its own -
+    # no bodies, sounds or effects (mishi_look.build_stage_level)
+    stage = slice_data.get("kind") == "stage"
+    sounds = [] if stage else step_audio(slice_data) if "audio" in STEPS else load_sounds()
     clips_f = sorted({p["female_clip"] for p in slice_data["parts"] if p.get("female_clip")})
     clips_m = sorted({p["male_clip"] for p in slice_data["parts"] if p.get("male_clip")})
     has_him = bool((slice_data.get("male") or {}).get("ok", True)) and os.path.isfile(os.path.join(SRC, "male.fbx"))
-    if "bodies" in STEPS:
+    if stage:
+        her, her_anims, him, his_anims = None, [], None, []
+    elif "bodies" in STEPS:
         her, her_anims = step_body("female", "female.fbx", clips_f)
         him, his_anims = step_body("male", "male.fbx", clips_m) if has_him else (None, [])
     else:
@@ -746,13 +751,17 @@ def main():
 
     # the skills' effects: their materials (the level hands them to the couple)
     fx_materials = []
-    if "effects" in STEPS:
+    if stage:
+        pass
+    elif "effects" in STEPS:
         fx_materials = mishi_fx.step(SRC, DST, default_textures(), import_textures, warn, force=FORCE and len(STEPS) == 1)
         report["steps"]["effects"] = {"materials": len(fx_materials)}
     elif "level" in STEPS:
         fx_materials = mishi_fx.load(DST)
 
-    if "level" in STEPS:
+    if "level" in STEPS and stage:
+        report["steps"]["level"] = mishi_look.build_stage_level(MAP, SLICE, slice_data, placements, meshes, instances, warn, SRC)
+    elif "level" in STEPS:
         info = mishi_look.build_level(MAP, SLICE, slice_text, slice_data, placements, meshes, instances, masters, her, her_anims, him, his_anims,
                                       sounds, check_mesh, warn, SRC, fx_materials)
         report["steps"]["level"] = info

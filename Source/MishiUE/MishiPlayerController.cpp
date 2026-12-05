@@ -6,8 +6,16 @@
 #include "SMishiHud.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/LightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/Level.h"
+#include "Engine/LevelStreamingDynamic.h"
+#include "Engine/Light.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
+#include "Misc/PackageName.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInterface.h"
@@ -746,6 +754,159 @@ void AMishiPlayerController::SetSceneHidden(bool bHide)
 	UE_LOG(LogMishi, Log, TEXT("only the people: %d actors hidden, a studio backdrop behind them"), HiddenScene.Num());
 }
 
+namespace
+{
+	// the game's battle stages (Assets/ROE/stages of the Unity project), what the panel calls them, and how far the stage is
+	// turned about her stand point: the game's fight camera looks at a stage's palace, our showcase camera looks at her face -
+	// 180 puts the palace behind her (user 12-05: "转过来"; e24 / e26 checked in shots, the others not imported yet)
+	struct FStageName { const TCHAR* Id; const TCHAR* Label; float Yaw; };
+	const FStageName StageNames[] = {
+		{TEXT("s01"), TEXT("城堡屋顶"), 0.f},                    // cheng bao wu ding - the castle roof
+		{TEXT("e24_anni_s01"), TEXT("2024 周年庆"), 180.f},      // 2024 zhou nian qing
+		{TEXT("e26_anni_s01"), TEXT("2026 周年庆"), 180.f},
+		{TEXT("e23_steel_s02"), TEXT("宫殿舞厅"), 0.f},          // gong dian wu ting - the palace ballroom
+		{TEXT("l002_s01"), TEXT("废墟竞技场"), 0.f},             // fei xu jing ji chang - the ruined arena
+		{TEXT("l003_s03"), TEXT("白色花园"), 0.f},               // bai se hua yuan - the white garden
+	};
+	FString StageLabelOf(const FString& Id)
+	{
+		for (const FStageName& S : StageNames)
+			if (Id == S.Id)
+				return S.Label;
+		return Id;
+	}
+}
+
+int32 AMishiPlayerController::StageCount()
+{
+	if (!bStagesFound)
+	{
+		// (by name: Content/Mishi/Maps/stage_<id>, the packed game included - FPackageName knows its cooked packages)
+		bStagesFound = true;
+		for (const FStageName& S : StageNames)
+		{
+			const FString Map = FString::Printf(TEXT("/Game/Mishi/Maps/stage_%s"), S.Id);
+			if (FPackageName::DoesPackageExist(Map))
+				Stages.Add({S.Id, Map, S.Yaw});
+		}
+	}
+	return 1 + Stages.Num();
+}
+
+FString AMishiPlayerController::StageLabel(int32 Index) const
+{
+	if (Index <= 0 || !Stages.IsValidIndex(Index - 1))
+	{
+		const FString Own = Couple.IsValid() && Couple->IsReady() ? Couple->Slice().Room : FString();
+		return Own.IsEmpty() ? FString(TEXT("原场地")) : StageLabelOf(Own);       // yuan chang di - the scene's own
+	}
+	return StageLabelOf(Stages[Index - 1].Id);
+}
+
+void AMishiPlayerController::ShowOwnStage(bool bShow)
+{
+	UWorld* World = GetWorld();
+	if (!World || !World->PersistentLevel)
+		return;
+	if (bShow)
+	{
+		for (int32 I = 0; I < OwnStage.Num(); ++I)
+		{
+			AActor* A = OwnStage[I].Get();
+			if (!A)
+				continue;
+			if (APostProcessVolume* V = Cast<APostProcessVolume>(A))
+			{
+				V->bEnabled = true;
+				continue;
+			}
+			A->SetActorHiddenInGame(false);
+			A->SetActorEnableCollision(OwnStageCollided[I]);
+			if (ALight* L = Cast<ALight>(A))
+				L->GetLightComponent()->SetVisibility(true);
+			else if (ASkyLight* S = Cast<ASkyLight>(A))
+				S->GetLightComponent()->SetVisibility(true);
+			else if (AExponentialHeightFog* F = Cast<AExponentialHeightFog>(A))
+				F->GetComponent()->SetVisibility(true);
+		}
+		OwnStage.Reset();
+		OwnStageCollided.Reset();
+		return;
+	}
+	if (OwnStage.Num() > 0)
+		return;                                     // put away already (from one stage to another)
+	// the scene's own stage: everything of its persistent level that is not the couple - the room and the sky, the lights,
+	// the sky light, the haze, the post volume
+	for (AActor* A : World->PersistentLevel->Actors)
+	{
+		if (!A || A->IsHidden())
+			continue;
+		if (APostProcessVolume* V = Cast<APostProcessVolume>(A))
+		{
+			if (V->bEnabled)
+			{
+				V->bEnabled = false;
+				OwnStage.Add(V);
+				OwnStageCollided.Add(false);
+			}
+			continue;
+		}
+		const bool bStage = A->IsA<AStaticMeshActor>() || A->IsA<ALight>() || A->IsA<ASkyLight>() || A->IsA<AExponentialHeightFog>();
+		if (!bStage)
+			continue;
+		OwnStage.Add(A);
+		OwnStageCollided.Add(A->GetActorEnableCollision());
+		A->SetActorHiddenInGame(true);
+		A->SetActorEnableCollision(false);
+		if (ALight* L = Cast<ALight>(A))
+			L->GetLightComponent()->SetVisibility(false);
+		else if (ASkyLight* S = Cast<ASkyLight>(A))
+			S->GetLightComponent()->SetVisibility(false);
+		else if (AExponentialHeightFog* F = Cast<AExponentialHeightFog>(A))
+			F->GetComponent()->SetVisibility(false);
+	}
+}
+
+void AMishiPlayerController::SetStage(int32 Index)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Couple.IsValid() || !Couple->IsReady() || Couple->Slice().Kind != TEXT("showcase"))
+		return;
+	const int32 N = StageCount();
+	Index = ((Index % N) + N) % N;
+	if (Index == StageIndex)
+		return;
+	SetSceneHidden(false);                          // ("only the people" works on what is shown: off while the stage changes)
+	if (ULevelStreamingDynamic* Old = StageLevel.Get())
+	{
+		Old->SetShouldBeVisible(false);
+		Old->SetShouldBeLoaded(false);
+		Old->SetIsRequestingUnloadAndRemoval(true);
+	}
+	StageLevel.Reset();
+	StageIndex = Index;
+	if (Index == 0)
+	{
+		bHideOwnWhenShown = false;
+		ShowOwnStage(true);
+		UE_LOG(LogMishi, Log, TEXT("stage: the scene's own (%s)"), *StageLabel(0));
+		return;
+	}
+	// the stage level's origin is its stand point: there it goes, turned as her home is.  The scene's own stage goes away when
+	// the new one is shown (PlayerTick), not before: no empty frames while it streams in
+	const FTransform Home = Couple->Home();
+	const FRotator Turn = Home.Rotator() + FRotator(0.f, Stages[Index - 1].Yaw, 0.f);
+	bool bOk = false;
+	StageLevel = ULevelStreamingDynamic::LoadLevelInstance(World, Stages[Index - 1].Map, Home.GetLocation(), Turn, bOk);
+	UE_LOG(LogMishi, Log, TEXT("stage: %s (%s) %s"), *Stages[Index - 1].Id, *Stages[Index - 1].Map, bOk ? TEXT("streaming in") : TEXT("FAILED"));
+	bHideOwnWhenShown = bOk;
+	if (!bOk)
+	{
+		StageIndex = 0;
+		ShowOwnStage(true);
+	}
+}
+
 float AMishiPlayerController::Axis(const FKey& Minus1, const FKey& Minus2, const FKey& Plus1, const FKey& Plus2) const
 {
 	float V = 0.f;
@@ -765,6 +926,12 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 			Couple = *It;
 			break;
 		}
+	// (a stage that was streamed in is shown now: the scene's own goes - also while a shot list runs)
+	if (bHideOwnWhenShown && StageLevel.IsValid() && StageLevel->IsLevelVisible())
+	{
+		bHideOwnWhenShown = false;
+		ShowOwnStage(false);
+	}
 	if (bShots)
 	{
 		StepShots(DeltaTime);
@@ -816,6 +983,7 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (WasInputKeyJustPressed(EKeys::H)) ToggleHud();
 	if (WasInputKeyJustPressed(EKeys::O)) SetSceneHidden(!bSceneHidden);       // only the people: the scene hidden, a studio behind
+	if (WasInputKeyJustPressed(EKeys::L)) SetStage(StageIndex + 1);            // a battle scene's next stage
 	// back to the menu, where the build has one (the packaged game: Tools/package.ps1)
 	if (WasInputKeyJustPressed(EKeys::Escape)) AMishiMenuController::OpenMenu(this);
 }

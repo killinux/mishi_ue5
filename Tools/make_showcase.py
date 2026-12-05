@@ -505,12 +505,52 @@ def camera_cue(cam):
             "position": [round(v, 4) for v in pos], "rotation": [round(v, 6) for v in rot]}
 
 
+# the game's battle stages by their folder in the Unity project (Assets/ROE/stages) - what the battle scenes' 场地 button says
+STAGE_TITLES = {"s01": "城堡屋顶", "l002_s01": "废墟竞技场", "l003_s03": "白色花园", "e23_steel_s02": "宫殿舞厅",
+                "e24_anni_s01": "2024 周年庆", "e26_anni_s01": "2026 周年庆"}
+
+
+def write_stage(d, show, pos, rot, stand, target, sun_note, sky):
+    """slice.json for a stage alone (kind "stage"; user 11-29: "24周年庆和26周年庆的两个场景都复刻下来吧，让战斗场面可以换这几个场景").
+    The Unity export took a character along (ExportShowcase needs one): her materials leave materials.json here, so the import
+    brings in the stage's alone."""
+    path = os.path.join(d, "materials.json")
+    with open(path, encoding="utf-8") as f:
+        mats = json.load(f)
+    kept = {n: m for n, m in mats.items() if m.get("used_by") not in ("female", "male")}
+    if len(kept) != len(mats):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(kept, f, ensure_ascii=False, indent=1)
+    out = {
+        "kind": "stage",
+        "title": STAGE_TITLES.get(show["stage"], show["stage"]), "room": show["stage"],
+        "space": show.get("space"),
+        "room_fbx": show.get("room_fbx"), "room_meshes_fbx": show.get("room_meshes_fbx"), "room_instances": show.get("room_instances"),
+        "materials": show.get("materials"),
+        "anchor": {"position": pos, "rotation": rot, "name": stand.get("name")},
+        "target": target,
+        "phases": [], "phase_rules": [], "parts": [], "cues": {}, "auto": [],
+        "lights": show.get("lights", []), "sun": sun_note,
+        "render_settings": show.get("render_settings"),
+        "sky": sky,
+        "post": {"bloom": True, "bloom_threshold": 0.8, "bloom_intensity": 0.8, "dof": False, "dof_focus": 32.0, "dof_transition": 0.5,
+                 "vignette": 0.4, "chromatic": 0.1},
+    }
+    with open(os.path.join(d, "slice.json"), "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+    print("stage slice.json: %s (%s), %d materials of the stage (%d of the stand-in character left out), stand point %s (%s), %d lights, "
+          "sun %s, sky %s" % (out["title"], show["stage"], len(kept), len(mats) - len(kept), pos, stand.get("name"), len(out["lights"]),
+                              sun_note, "baked" if sky else "none"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("slice_dir")
     ap.add_argument("--sky-width", type=int, default=4096)
     ap.add_argument("--no-sky", action="store_true", help="do not bake the sky again (the last bake stays)")
     ap.add_argument("--fog-band", action="store_true", help="the sky with the game's band of fog colour over its lower part")
+    ap.add_argument("--stage", action="store_true", help="a stage alone (Import/stage_<id>, from ExportShowcase -mishiWhat room): "
+                    "slice.json of kind \"stage\" - the room, its lights, sky and stand point, nobody on it")
     args = ap.parse_args()
     d = args.slice_dir
     with open(os.path.join(d, "showcase.json"), encoding="utf-8") as f:
@@ -622,6 +662,9 @@ def main():
             with open(os.path.join(d, "sky.json"), encoding="utf-8") as f:
                 sky = json.load(f)                  # --no-sky: the last bake stays
 
+    if args.stage:
+        write_stage(d, show, pos, rot, stand, target, sun_note, sky)
+        return
     out = {
         "kind": "showcase",
         "posture": "%s_%s" % (show["character"], show["stage"]), "title": TITLES.get(show["character"], show["character"]), "outfit": show["character"],

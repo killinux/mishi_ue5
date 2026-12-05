@@ -47,6 +47,19 @@ public:
 	UFUNCTION(Exec)
 	void MishiOnlyPeople(int32 On = 1) { SetSceneHidden(On != 0); }
 
+	/** A battle scene's stage (user 11-29: "24周年庆和26周年庆的两个场景都复刻下来吧，让战斗场面可以换这几个场景"; panel 场地, key L):
+	    0 = the scene's own, 1.. = the stages imported alone (Content/Mishi/Maps/stage_<id>: Tools/make_showcase.py --stage +
+	    import_slice.py; their stand point is the level's origin).  Another stage is streamed in at the couple's home, and the
+	    scene's own - its meshes, lights, sky light, haze and post volume - is put away until it comes back: she is lit as that
+	    stage lights its fighter. */
+	void SetStage(int32 Index);
+	int32 GetStage() const { return StageIndex; }
+	int32 StageCount();
+	FString StageLabel(int32 Index) const;
+	/** The same from the console or a shot list's "cmd": MishiStage 0 / 1 / 2 ... */
+	UFUNCTION(Exec)
+	void MishiStage(int32 Index = 1) { SetStage(Index); }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -62,6 +75,16 @@ private:
 	TArray<TWeakObjectPtr<AActor>> HiddenScene;     // what "only the people" hid, to show again
 	TArray<bool> HiddenSceneCollided;               // ... and whether each had collision (the camera's wall check)
 	TWeakObjectPtr<AActor> Backdrop;
+
+	struct FStage { FString Id, Map; float Yaw = 0.f; };
+	TArray<FStage> Stages;                          // the stages there are a level of (found once)
+	bool bStagesFound = false;
+	int32 StageIndex = 0;
+	TWeakObjectPtr<class ULevelStreamingDynamic> StageLevel;
+	TArray<TWeakObjectPtr<AActor>> OwnStage;        // the scene's own stage while another stands in
+	TArray<bool> OwnStageCollided;
+	bool bHideOwnWhenShown = false;                 // the scene's own stage goes when the streamed one is visible
+	void ShowOwnStage(bool bShow);
 
 	float Axis(const FKey& Minus1, const FKey& Minus2, const FKey& Plus1, const FKey& Plus2) const;
 

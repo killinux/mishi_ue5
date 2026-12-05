@@ -46,6 +46,8 @@ def slices():
             continue
         with open(path, encoding="utf-8") as f:
             s = json.load(f)
+        if s.get("kind") == "stage":
+            continue                # a stage alone (stage_<id>): the battle scenes switch to it, it is nobody's entry
         kind = "showcase" if s.get("kind") == "showcase" else "eros"
         who = (s.get("female") or {})
         cid = who.get("character") or (re.match(r"pc_([a-z]\d+)", who.get("root") or "") or [None, None])[1]

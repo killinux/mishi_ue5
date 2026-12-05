@@ -197,6 +197,24 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	});
 	Bar->AddSlot().Padding(3.f)
 	[
+		SNew(SBox).Visibility(TAttribute<EVisibility>::CreateLambda([this]()
+			{
+				const AMishiCouple* C = Couple();
+				return C && C->IsReady() && C->Slice().Kind == TEXT("showcase") && Owner.IsValid() && Owner->StageCount() > 1
+					? EVisibility::Visible : EVisibility::Collapsed;
+			}))
+		[
+			// "chang di: ..." - the battle scene's stage (key L): its own, then the stages imported alone
+			Button(TAttribute<FText>::CreateLambda([this]()
+				{
+					return FText::FromString(FString(TEXT("场地：")) + (Owner.IsValid() ? Owner->StageLabel(Owner->GetStage()) : FString()));
+				}),
+				[this]() { if (Owner.IsValid()) Owner->SetStage(Owner->GetStage() + 1); },
+				[this]() { return Owner.IsValid() && Owner->GetStage() > 0; }, 150.f)
+		]
+	];
+	Bar->AddSlot().Padding(3.f)
+	[
 		SNew(SBox).Visibility(ShowcaseOnly)
 		[
 			// "ji neng jing tou: kai / guan" - a skill seen through the game's own camera, or the orbit kept

@@ -537,6 +537,25 @@ UR 的服装（g04、g05、a06，a08 没有）还有第十个"UR 姿态"（片�
 下暗上亮，乘了曝光的倒数，所以哪个场景里都是同一种灰）。人身上的光不变：灯都开着，天空球留在背景后面，
 天光照旧实时采它（背景不是 "Is Sky"，不进那次采集）。蜜室里一样能用（床也藏起来了）。再按一次全部回来。
 
+**换场地**（面板"场地：<名字>"、键 `L`、控制台 / 机位表 `cmd`：`MishiStage 0 / 1 / 2`；11-29 用户："24周年庆和26周年庆的两个场景都复刻下来吧，让战斗场面可以换这几个场景"）：
+只在战斗展示里有。0 = 场景自己的场地，往后是单独导入的场地关卡 `/Game/Mishi/Maps/stage_<id>`（现在有 `e24_anni_s01` 2024 周年庆、
+`e26_anni_s01` 2026 周年庆；按钮只列出确实有关卡的）。新场地以流式关卡加载在她的站位（关卡原点 = 游戏里的站位），
+加载出来以后才把原场地的模型、灯、天光、雾、后期体积收起来，所以切换时没有空白帧；切回 0 全部还原。换场地前先关掉"只看人"。
+每个场地有一个转角（`MishiPlayerController.cpp` 的 `StageNames`）：游戏的战斗镜头对着宫殿，我们的展示镜头对着她的脸，
+e24 / e26 转 180°，宫殿才在她身后（12-05 检查图确认）。
+
+再导一个场地（Unity 工程里跑，角色随便哪个，只要房间）：
+
+```powershell
+# Unity：导出场地 -> Import\m02_<s>，改名成 Import\stage_<s>（在同一个 PowerShell 里调用，数组参数才不会被拆开）
+. E:\code\othercode\mishi\tools\unity_batch.ps1 -Method Mishi.EditorTools.MishiUeExport.ExportShowcase -Graphics -Extra @('-mishiChar','m02','-mishiStage','<s>','-mishiOut','E:\code\othercode\mishi_ue5\Import','-mishiWhat','room')
+python Tools\make_showcase.py Import\stage_<s> --stage
+powershell -File _work\scratch\import_new_slice.ps1 -Slice stage_<s> -Steps "textures room materials level"
+# 检查：机位表里 {"cmd": "MishiStage 1", "seconds": 6, ...}（等它流式加载完），看站位、灯光、天空、朝向
+```
+
+然后在 `StageNames` 里给它定转角，重新编译。
+
 **时间线**：游戏每个技能是一条 Timeline。`make_showcase.py` 把它变成每个部位的 cues，`AMishiCouple::FireCues` 到点执行：
 
 | cue | 做什么 |
@@ -882,6 +901,8 @@ a08_s01 展示动作、RTX 4090 Laptop、硬件光追 Lumen（帧/秒）：
 | X / B | 部位音效 / 潮红出汗 开关（展示切片默认关：按 B 再按 4，汗和潮红几秒后出来；1 / 2 / 3 / 4 = 汗 0 / 0.2 / 0.45 / 0.8） |
 | G | **出汗：开 / 关**（面板“出汗”按钮同样）—— 关 = 无汗版：不管哪个阶段皮肤都是干的，潮红照常；再按一次汗按阶段回来 |
 | N | **皮肤：v0.2 → v0.1 → 原版**（面板上的"皮肤"按钮同样）—— 当场对比新旧皮肤 |
+| O | 只看人：藏起场地 / 房间，身后换成灰色摄影棚 |
+| L | 战斗展示换场地：原场地 → 2024 周年庆 → 2026 周年庆 → …（面板"场地"按钮同样） |
 | H | 面板显示 / 隐藏 |
 | 面板（展示切片） | 技能镜头、物理（弹簧）、特效、**光环**（战斗 → 常开 → 关）；装了 DLSS 插件还有画质、光线重建 |
 

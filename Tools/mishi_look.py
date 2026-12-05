@@ -139,7 +139,8 @@ LOOK_ROOMS = {
 def use_look(slice_data, style=None):
     """The look of this slice's kind: the eros room's table, or it with the showcase's differences, the style's on top and
     then what the slice's room asks for (one dict object: the functions below read LOOK)."""
-    kind = "showcase" if (slice_data.get("kind") or "eros") == "showcase" else "eros"
+    # (a stage alone - stage_<id>, streamed into a battle scene - is lit as the battle scenes are)
+    kind = "showcase" if (slice_data.get("kind") or "eros") in ("showcase", "stage") else "eros"
     LOOK.clear()
     LOOK.update(LOOK_BASE)
     if kind == "showcase":
@@ -685,6 +686,33 @@ def space_check(check_mesh, room_actors, warn):
            "fbx_min": [round(v, 1) for v in lo2], "fbx_max": [round(v, 1) for v in hi2], "max_error_cm": round(err, 1), "ok": err < 25.0}
     (log if res["ok"] else warn)("space check: placed room vs room.fbx differ by %.1f cm at most (%s)" % (err, "OK" if res["ok"] else "WRONG MAP?"))
     return res
+
+
+def build_stage_level(map_path, slice_name, slice_data, placements, meshes, instances, warn, source_dir=None):
+    """A stage alone (slice.json kind "stage", Import/stage_<id>; user 11-29: "24周年庆和26周年庆的两个场景都复刻下来吧，让战斗场面可以
+    换这几个场景"): the room, its lights, sky, sky light, haze and post volume as a battle scene has them - and nobody.  Then
+    everything is moved so that the stage's stand point (where a battle scene's couple stands, slice.json "anchor") is the
+    level's origin, facing as an anchor does: a battle scene streams the level in at its couple's home
+    (AMishiPlayerController::SetStage) and the stage stands round her the way the game has it round its fighter."""
+    use_look(slice_data)
+    les, eas = open_level(map_path)
+    placed = place_room(eas, meshes, instances, placements, warn)
+    lights = place_lights(eas, slice_data.get("lights", []), slice_data["anchor"], warn, slice_data.get("sky"))
+    place_environment(eas, slice_data, "/Game/Mishi/Materials", "/Game/Mishi/" + slice_name, warn, source_dir)
+    anchor = slice_data["anchor"]
+    home = unreal.Transform(ue_pos(anchor["position"]), ue_quat(anchor["rotation"]).rotator(), unreal.Vector(1, 1, 1))
+    back = unreal.MathLibrary.invert_transform(home)
+    moved = 0
+    for a in eas.get_all_level_actors():
+        if not str(a.get_folder_path()).startswith("Mishi"):
+            continue
+        t = unreal.MathLibrary.compose_transforms(a.get_actor_transform(), back)
+        a.set_actor_transform(t, False, False)
+        moved += 1
+    les.save_current_level()
+    log("stage level %s: %d placements, %d lights, %d actors moved so the stand point %s is the origin, style %s" % (
+        map_path, placed, lights, moved, anchor["position"], LOOK.get("style")))
+    return {"map": map_path, "placed": placed, "lights": lights, "moved": moved}
 
 
 def build_level(map_path, slice_name, slice_text, slice_data, placements, meshes, instances, masters, her, her_anims, him, his_anims, sounds,
