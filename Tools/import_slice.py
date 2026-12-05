@@ -423,8 +423,13 @@ def step_body(who, fbx_name, clips):
     if mesh is not None:
         skeleton = mesh.get_editor_property("skeleton")
         anim_folder = folder + "/Anims"
-        # the motion: from the per-frame tracks Unity sampled, not from the FBX takes (their translations read as zero)
-        anims = mishi_anim.build(who, os.path.join(SRC, who + "_anim"), skeleton, mesh, anim_folder, FORCE, warn)
+        # the motion: from the per-frame tracks Unity sampled, not from the FBX takes (their translations read as zero);
+        # a body that never was in Unity (12-05: Vindictus' Fiona, Tools/fiona_build.py) brings one FBX per clip instead
+        fbx_dir = os.path.join(SRC, "anims")
+        if not os.path.isfile(os.path.join(SRC, who + "_anim.json")) and os.path.isdir(fbx_dir):
+            anims = fbx_clips(who, fbx_dir, skeleton, anim_folder)
+        else:
+            anims = mishi_anim.build(who, os.path.join(SRC, who + "_anim"), skeleton, mesh, anim_folder, FORCE, warn)
         keep = {a.get_name() for a in anims}
         for a in list_assets(anim_folder, unreal.AnimSequence):
             if a.get_name() not in keep:
@@ -449,6 +454,25 @@ def step_body(who, fbx_name, clips):
     report["steps"][who] = info
     log("%s: mesh %s, %d anims" % (who, info["mesh"], len(anims)))
     return mesh, anims
+
+
+def fbx_clips(who, fbx_dir, skeleton, anim_folder):
+    """<who>_<clip> AnimSequences from <fbx_dir>/<clip>.fbx (one take each, made by Blender's exporter: its translations come
+    through, unlike the Unity exporter's)."""
+    anims = []
+    for f in sorted(os.listdir(fbx_dir)):
+        if not f.lower().endswith(".fbx"):
+            continue
+        name = "%s_%s" % (who, os.path.splitext(f)[0])
+        if FORCE or not exists(anim_folder, name):
+            import_tasks([os.path.join(fbx_dir, f)], anim_folder, anim_options(skeleton), names=[name])
+        a = unreal.load_asset(asset_path(anim_folder, name)) if exists(anim_folder, name) else None
+        if a is None:
+            warn("%s: %s did not import" % (who, f))
+            continue
+        anims.append(a)
+    eal.save_directory(anim_folder, only_if_is_dirty=True, recursive=True)
+    return anims
 
 
 def load_body(who):

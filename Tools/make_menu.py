@@ -25,7 +25,10 @@ TITLE = "蜜室"                                      # "mi shi"
 # the game's own names of its characters (its table CharacterName), by the letter of their models
 NAMES = {"a": "伊娜丝", "b": "卡蒂雅", "c": "深月美咲", "d": "艾琳", "e": "蜜莉安",
          "f": "奥莉拉娜", "g": "露妃", "h": "芬妮克丝", "i": "瑟菈", "j": "琳恩",
-         "k": "克拉拉", "l": "Sweetie Fox", "m": "天乃宫妃"}
+         "k": "克拉拉", "l": "Sweetie Fox", "m": "天乃宫妃",
+         "fiona": "菲欧娜"}                             # (12-05) Vindictus: Defying Fate's Fiona - not a ROE letter
+# her face from in front of the head bone: ROE's Biped heads look down -Y; other games' skeletons another way
+FACE_FROM = {"fiona": [0.15, 1, -0.1]}
 ORDER = "agjmbcdefhikl"
 ROOMS = {"10": "书房"}                                # room 10 is the round study ("shu fang")
 SHOTS = {
@@ -54,7 +57,9 @@ def slices():
         if not cid:
             print("%s: no character - left out" % name)
             continue
-        out.append({"slice": name, "kind": kind, "letter": cid[0], "title": s.get("title") or name})
+        # ROE's characters by the letter of their models (a08, g05 ...); one from another game by her own name
+        out.append({"slice": name, "kind": kind, "letter": cid[0] if re.match(r"^[a-m]\d", cid) else cid,
+                    "title": s.get("title") or name})
     return out
 
 
@@ -77,7 +82,11 @@ def shoot(e, reshoot):
     if not reshoot and all(os.path.isfile(os.path.join(d, w + ".png")) for w in want):
         return d
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-        json.dump(SHOTS[e["kind"]], f)
+        shots_list = json.loads(json.dumps(SHOTS[e["kind"]]))
+        for sh in shots_list:
+            if sh["name"] == "menu_face" and e["letter"] in FACE_FROM:
+                sh["from"] = FACE_FROM[e["letter"]]
+        json.dump(shots_list, f)
         shots = f.name
     print("stills of %s ..." % e["slice"], flush=True)
     subprocess.call(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "ue.ps1"), "stills", "-Slice", e["slice"],

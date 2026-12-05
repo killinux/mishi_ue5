@@ -1,0 +1,140 @@
+[
+ {
+  "name": "01_default",
+  "phase": 0,
+  "seconds": 2.5,
+  "yaw": 0,
+  "y": -1,
+  "zoom": 1.0
+ },
+ {
+  "name": "02_front",
+  "seconds": 1.0,
+  "yaw": 20,
+  "y": 0.5,
+  "zoom": 1.0
+ },
+ {
+  "name": "03_back",
+  "seconds": 1.0,
+  "yaw": 200,
+  "y": 0.55,
+  "zoom": 1.0
+ },
+ {
+  "name": "04_side",
+  "seconds": 1.0,
+  "yaw": 110,
+  "y": 0.5,
+  "zoom": 0.9
+ },
+ {
+  "name": "05_wide",
+  "seconds": 1.0,
+  "yaw": 30,
+  "y": 0.6,
+  "zoom": 2.6
+ },
+ {
+  "name": "06_face",
+  "seconds": 1.0,
+  "bone": "Bip001-Head",
+  "from": [
+   0.15,
+   1,
+   -0.1
+  ],
+  "distance": 50
+ },
+ {
+  "name": "07_chest",
+  "seconds": 1.0,
+  "bone": "Bip001-Spine2",
+  "from": [
+   0.3,
+   -1,
+   0.25
+  ],
+  "distance": 80
+ },
+ {
+  "name": "10_show",
+  "phase": 1,
+  "seconds": 2.0,
+  "yaw": -15,
+  "y": 0.5,
+  "zoom": 0.9
+ },
+ {
+  "name": "20_react1",
+  "phase": 2,
+  "seconds": 1.2,
+  "yaw": 10,
+  "y": 0.5,
+  "zoom": 1.0
+ },
+ {
+  "name": "21_dance",
+  "phase": 3,
+  "seconds": 3.0,
+  "yaw": 10,
+  "y": 0.5,
+  "zoom": 1.0
+ },
+ {
+  "name": "30_skill1",
+  "phase": 4,
+  "seconds": 0.7,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.4
+ },
+ {
+  "name": "31_skill2",
+  "phase": 5,
+  "seconds": 1.0,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.4
+ },
+ {
+  "name": "32_ult_a",
+  "phase": 6,
+  "seconds": 2.0,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "33_ult_b",
+  "seconds": 4.0,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "40_hurt",
+  "phase": 7,
+  "seconds": 0.6,
+  "yaw": 20,
+  "y": 0.5,
+  "zoom": 1.2
+ },
+ {
+  "name": "41_die",
+  "phase": 8,
+  "seconds": 4.5,
+  "yaw": 20,
+  "y": 0.4,
+  "zoom": 1.4
+ },
+ {
+  "name": "50_hud",
+  "phase": 0,
+  "seconds": 2.0,
+  "yaw": 0,
+  "y": -1,
+  "zoom": 1.0,
+  "hud": true
+ }
+]

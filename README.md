@@ -1043,6 +1043,34 @@ a08_s01 展示动作、RTX 4090 Laptop、硬件光追 Lumen（帧/秒）：
 - 回忆模式、换身体、更多场景和房间、选择菜单
 - 打包（Cook）：中文字体在打包版里需要带一个 CJK 字体
 
+## 别的游戏的角色：菲欧娜 · 白色荷叶短裙（`fiona_s01`，洛奇英雄传：逆命 PCF_005）
+
+12-05 用户："把 vindictus fate 中的 fiona 的 005 那个模型也加入进来"。她不在 Unity 工程里，模型、动作、材质另走一条路：
+
+```powershell
+# 1. 她自己的动作：客户端 Fiona/Animation/Sequences 里的 AnimSequence -> .psa（UE Viewer，一个包一次调用）
+#    战斗站姿 battle_idle / 展示 Rest_Idle / 互动 Emo_Cheering_Bel、Emo_Dance / 技能 ActiveSkill01、02 / 大招 ActiveSkill05 /
+#    受击 Damage_Strong_Front_Begin / 倒下 Die_Front  -> D:\vindictus_exports\fiona_anims
+# 2. Blender 3.6：PCF_005.blend（ripper_tpose 导出的）+ 这些 .psa -> Import\fiona_s01\female.fbx、anims\<clip>.fbx、textures\
+& "D:\Program Files\blender-3.6.15-windows-x64\blender.exe" -b E:\game_export\Vindictus\Fiona\blend\PCF_005\PCF_005.blend --python Tools\fiona_build.py -- Import\fiona_s01 D:\vindictus_exports\fiona_anims
+# 3. 切片文件（场地、灯光、镜头用 m02_s01 的城堡屋顶），再导入
+python Tools\make_fiona_slice.py
+powershell -File _work\scratch\import_new_slice.ps1 -Slice fiona_s01 -Steps "textures audio bodies room materials level"
+powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
+```
+
+- **骨头名**：镜头代码认 3ds Max Biped 的名字，`fiona_build.py` 把主干骨改名（pelvis -> Bip001 Pelvis、head -> Bip001 Head ……）。
+  她的头骨正前方是 +Y（ROE 的是 -Y），菜单的脸部照用 `make_menu.py` 的 `FACE_FROM`。
+- **动作**：每个动作一个 FBX（Blender 导出的位移 UE 读得对），`import_slice.py` 的 `fbx_clips` 导入，没有 Unity 的 `female_anim.json`。
+- **坑：动作把她拉变形了**（12-05 用户："站立姿势都变形了"）。动作是做在基础身体的骨架上的，每根骨头的位移都存着，这件衣服的骨长
+  和它不一样；游戏按网格自己的骨长播（平移重定向 Skeleton）。所以只有 root 和 pelvis 留位移，其余只留旋转；衣服、羽毛、胸部物理
+  的骨头在游戏里是物理驱动的（动作里是 150° 乱转的值），整条去掉，停在绑定姿势。之前裙子整个被扯没了。
+- **材质**：当成场地那一类（ROE/Environment：底色、法线、MGA），走 lit / masked 母材质；眼球、头发、眉毛、睫毛的颜色是节点算出来的，
+  在 Blender 里烘焙成底色图；UE 的法线绿通道先翻一次（导入时会再翻回来）；ARM -> MGA（R 金属、G 1-粗糙、B AO）。
+  假眼球反光、眼影、泪腺三层半透明壳删掉了。
+- **还没有**：武器（盾和锤子不在这件衣服的模型里）、头发和裙子的物理、技能特效和语音；皮肤是通用 lit 材质，不是 ROE 那种皮肤母材质。
+  大招会让她跑出好几米（动作自带的位移），镜头跟着走。
+
 ## 打包成 exe
 
 11-29 用户："把这个游戏做成exe吧，做个类似ROE的选人的页面，选了人之后可以去密室，也可以展示战斗场面"。
