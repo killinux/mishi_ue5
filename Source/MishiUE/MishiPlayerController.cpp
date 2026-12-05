@@ -758,15 +758,15 @@ namespace
 {
 	// the game's battle stages (Assets/ROE/stages of the Unity project), what the panel calls them, and how far the stage is
 	// turned about her stand point: the game's fight camera looks at a stage's palace, our showcase camera looks at her face -
-	// 180 puts the palace behind her (user 12-05: "转过来"; e24 / e26 checked in shots, the others not imported yet)
+	// 180 puts the palace behind her (user 12-05: "转过来"; all five checked in shots: e24 / e26 12-05, e23 / l002 / l003 12-05 later)
 	struct FStageName { const TCHAR* Id; const TCHAR* Label; float Yaw; };
 	const FStageName StageNames[] = {
 		{TEXT("s01"), TEXT("城堡屋顶"), 0.f},                    // cheng bao wu ding - the castle roof
 		{TEXT("e24_anni_s01"), TEXT("2024 周年庆"), 180.f},      // 2024 zhou nian qing
 		{TEXT("e26_anni_s01"), TEXT("2026 周年庆"), 180.f},
-		{TEXT("e23_steel_s02"), TEXT("宫殿舞厅"), 0.f},          // gong dian wu ting - the palace ballroom
-		{TEXT("l002_s01"), TEXT("废墟竞技场"), 0.f},             // fei xu jing ji chang - the ruined arena
-		{TEXT("l003_s03"), TEXT("白色花园"), 0.f},               // bai se hua yuan - the white garden
+		{TEXT("e23_steel_s02"), TEXT("宫殿舞厅"), 180.f},          // gong dian wu ting - the palace ballroom
+		{TEXT("l002_s01"), TEXT("废墟竞技场"), 180.f},             // fei xu jing ji chang - the ruined arena
+		{TEXT("l003_s03"), TEXT("白色花园"), 180.f},               // bai se hua yuan - the white garden
 	};
 	FString StageLabelOf(const FString& Id)
 	{

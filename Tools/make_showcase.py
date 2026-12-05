@@ -510,6 +510,11 @@ STAGE_TITLES = {"s01": "城堡屋顶", "l002_s01": "废墟竞技场", "l003_s03"
                 "e24_anni_s01": "2024 周年庆", "e26_anni_s01": "2026 周年庆"}
 
 
+def load_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def write_stage(d, show, pos, rot, stand, target, sun_note, sky):
     """slice.json for a stage alone (kind "stage"; user 11-29: "24周年庆和26周年庆的两个场景都复刻下来吧，让战斗场面可以换这几个场景").
     The Unity export took a character along (ExportShowcase needs one): her materials leave materials.json here, so the import
@@ -655,7 +660,12 @@ def main():
                     "from_azimuth": round(math.degrees(math.atan2(-f[0], -f[2])), 1)}
 
     sky = None
-    if show.get("sky"):
+    sky_mat = (load_json(os.path.join(d, "materials.json")).get((show.get("sky") or {}).get("material") or "") or {})
+    if show.get("sky") and "_Cubemap" not in sky_mat.get("textures", {}):
+        # a skybox material with no cubemap (12-05: the indoor ballroom e23_steel_s02, the ruined arena l002_s01): nothing to
+        # bake - the stage's own walls are its background
+        print("sky: %s has no _Cubemap - no sky baked" % (show["sky"].get("material"),))
+    elif show.get("sky"):
         if not args.no_sky:
             sky = mishi_sky.bake(d, args.sky_width, args.fog_band)
         elif os.path.isfile(os.path.join(d, "sky.json")):
