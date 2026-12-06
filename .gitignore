@@ -36,3 +36,5 @@ _transfer/
 ios/MishiViewer/Assets/
 ios/build/
 ios/*.xcodeproj/
+# the app icon is a render of the game model: local only
+ios/MishiViewer/Media.xcassets/AppIcon.appiconset/*.png
