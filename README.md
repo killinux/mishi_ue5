@@ -1081,7 +1081,20 @@ powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
   ```powershell
   & "D:\Program Files\blender-3.6.15-windows-x64\blender.exe" -b E:\game_export\Vindictus\Fiona\blend\PCF_005\PCF_005.blend --python Tools\fiona_chains.py -- Import\fiona_s01
   ```
-- **还没有**：技能特效和语音。
+- **语音和音效**（12-06 用户："加上特效和语音"）：游戏里她自己的语音（攻击、重击、受伤、倒下）和通用的挥剑声，UE Viewer
+  `-sounds` 导出成 wav 到 `D:\vindictus_exports\fiona_voices`。`Tools/fiona_swings.py`（Blender）从动作里找挥剑的时刻
+  （剑尖相对骨盆的速度峰值），写到 `fiona_swings.json`；`make_fiona_slice.py` 的 `cues()` 在每次挥剑配挥剑声，最用力的几下
+  （间隔 1.2 秒以上）配喊声，受击、倒下开头各一声。
+- **特效：剑的拖尾**。她游戏里的特效是 Niagara，搬不过来；`Tools/fiona_fx.py` 用 `fiona_swings.json` 里每帧剑根、剑尖的位置
+  烘焙成我们播放器自己的格式（`fx/fx_<action>.bin`，MFX1，kind 0 三角面），每帧一条最近 0.22 秒的带子（帧之间 Catmull-Rom 补点），
+  越快越亮、越旧越淡；两层叠加（UnlitMaster，_DstBlend One）：游戏的刀光渐变 T_Gra_02_e 和风丝 T_AuraLine_04（导出到
+  `D:\vindictus_exports\fiona_fx`）。技能 1、2、大招和互动 1 有。
+  ```powershell
+  & "D:\Program Files\blender-3.6.15-windows-x64\blender.exe" -b ...\PCF_005.blend --python Tools\fiona_swings.py -- Import\fiona_s01
+  python Tools\fiona_fx.py; python Tools\make_fiona_slice.py
+  powershell -File _work\scratch\import_new_slice.ps1 -Slice fiona_s01 -Steps "audio effects level"
+  ```
+- **还没有**：游戏里技能的其他特效（风浪、盾的火花、冲击波）。
   大招会让她跑出好几米（动作自带的位移），镜头跟着走。
 
 ## 打包成 exe

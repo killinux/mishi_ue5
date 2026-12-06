@@ -109,6 +109,63 @@ def springs(wind):
     return {"wind": wind, "colliders": colliders(head_offset), "sets": sets + [BREAST_SPRING]}
 
 
+# her voice and the sword's sound (12-06, user "加上特效和语音"): the game's own SoundWaves (UE Viewer -sounds -> .wav in
+# D:\\vindictus_exports\\fiona_voices), on the swings Tools/fiona_swings.py finds in her clips (the blade's tip fast against
+# her pelvis).  Every swing gets the swing sound (the strong one when the blade flies); the hardest swings, a second and more
+# apart, her shout just before it; a hurt and a fall theirs at the start.
+VOICE_DIR = r"D:\vindictus_exports\fiona_voices\VindictusRoot\Character\Player\Common\Sound"
+SOUNDS = {"vo_fiona_attack%02d" % i: "A_Player_Fiona_Voice_Attack%02d" % i for i in range(1, 6)}
+SOUNDS.update({"vo_fiona_strong01": "A_Player_Fiona_Voice_Attack_Strong01", "vo_fiona_strong02": "A_Player_Fiona_Voice_Attack_Strong02",
+               "vo_fiona_hurt01": "A_Player_Fiona_Voice_Hurt01", "vo_fiona_hurt04": "A_Player_Fiona_Voice_Hurt04",
+               "vo_fiona_die01": "A_Player_Fiona_Voice_Die01",
+               "sfx_fiona_swing": "A_Weapon_Swing_Metal", "sfx_fiona_swing_strong": "A_Weapon_Swing_Metal_Strong"})
+FFMPEG = r"D:\Program Files\ffmpeg\bin\ffmpeg.exe"
+
+
+def sounds():
+    """Copies the sounds into the slice (audio/<name>.ogg, _wav/<name>.wav as Unreal imports them); returns the file names."""
+    import subprocess
+    out = []
+    for name, src in SOUNDS.items():
+        wav = os.path.join(VOICE_DIR, src + ".wav")
+        if not os.path.isfile(wav):
+            print("WARN no sound", wav); continue
+        for sub, ext in (("_wav", ".wav"), ("audio", ".ogg")):
+            os.makedirs(os.path.join(DST, sub), exist_ok=True)
+            dst = os.path.join(DST, sub, name + ext)
+            if ext == ".wav":
+                shutil.copy2(wav, dst)
+            elif not os.path.isfile(dst):
+                subprocess.run([FFMPEG, "-v", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", "6", dst], check=True)
+        out.append(name + ".ogg")
+    return out
+
+
+def cues():
+    swings = load(os.path.join(DST, "fiona_swings.json"))["clips"]
+    shouts = {"skill_01": ["vo_fiona_attack01"], "skill_02": ["vo_fiona_strong01"],
+              "skill_03": ["vo_fiona_attack02", "vo_fiona_attack03", "vo_fiona_strong02", "vo_fiona_attack04", "vo_fiona_attack05",
+                           "vo_fiona_strong01", "vo_fiona_attack01"]}
+    out = {}
+    for part, names in shouts.items():
+        sw = [s for s in swings[part]["swings"] if s["speed"] >= 12.0]
+        c = [{"time": round(max(0.0, s["time"] - 0.06), 3), "kind": "sfx",
+              "file": "sfx_fiona_swing_strong.ogg" if s["speed"] >= 50 else "sfx_fiona_swing.ogg", "volume": 0.8} for s in sw]
+        last = -9.0
+        left = list(names)
+        for s in sorted(sw, key=lambda x: x["time"]):
+            if left and s["time"] - last >= 1.2:
+                c.append({"time": round(max(0.0, s["time"] - 0.12), 3), "kind": "sfx", "file": left.pop(0) + ".ogg", "volume": 1.0})
+                last = s["time"]
+        out[part] = sorted(c, key=lambda x: x["time"])
+    # her sword's trails (Tools/fiona_fx.py bakes them into fx/): from the clip's start, as the effect player keeps time
+    for part, action in (("skill_01", "skill1"), ("skill_02", "skill2"), ("skill_03", "skill3"), ("react_01", "react1")):
+        out.setdefault(part, []).insert(0, {"time": 0.0, "kind": "fx", "action": action})
+    out["hurt"] = [{"time": 0.0, "kind": "sfx", "file": "vo_fiona_hurt04.ogg", "volume": 1.0}]
+    out["die"] = [{"time": 0.05, "kind": "sfx", "file": "vo_fiona_die01.ogg", "volume": 1.0}]
+    return out
+
+
 def main():
     s = load(os.path.join(SRC, "slice.json"))
     mats = load(os.path.join(SRC, "materials.json"))
@@ -165,9 +222,9 @@ def main():
         "posture": "fiona_s01", "title": "菲欧娜 · 白色荷叶短裙（PCF_005）", "outfit": "fiona", "scene": "fiona", "room": "s01",
         "female": {"fbx": "female.fbx", "root": "PCF_005_rig", "ok": True,
                    "offset": {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}, "character": "fiona"},
-        "effects": None, "aura": None, "cues": {}, "shape_tracks": {}, "voices": [], "lines": [], "sfx": [],
+        "effects": "Import/fiona_s01/fx" if os.path.isfile(os.path.join(DST, "fx", "fx_index.json")) else None, "aura": None, "cues": cues(), "shape_tracks": {}, "voices": [], "lines": [], "sfx": [],
         "springs": springs(s["springs"]["wind"]),
-        "audio": [music] if music else [],
+        "audio": ([music] if music else []) + sounds(),
     })
     for p in s["parts"]:
         clip = p["female_clip"]
