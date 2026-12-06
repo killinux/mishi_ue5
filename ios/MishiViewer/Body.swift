@@ -27,11 +27,16 @@ final class Body {
     var speed: Double = 1
     var paused = false
     private var current: [BonePose] = []
+    private let rig = SCNNode()          // (the bones' own root under the body: moved to keep her centred)
+    private var hips: SCNNode?
+    private var offset = SIMD3<Float>(repeating: 0)
+    private var centred = false
 
     init(model: Model, materials: [String: SCNMaterial]) {
         self.model = model
         let f = model.file
         root.name = "body"
+        root.addChildNode(rig)
         for (i, name) in f.bones.enumerated() {
             let n = SCNNode()
             n.name = name
@@ -39,9 +44,12 @@ final class Body {
             _ = i
         }
         for (i, p) in f.parents.enumerated() {
-            (p >= 0 ? bones[p] : root).addChildNode(bones[i])
+            (p >= 0 ? bones[p] : rig).addChildNode(bones[i])
         }
         for (i, c) in f.clips.enumerated() { clipIndex[c.name] = i }
+        hips = bones.first { $0.name == "Bip001 Pelvis" }
+        head = bones.first { $0.name == "Bip001 Head" }
+        eyes = bones.filter { $0.name == "Bip001 Eyeball_L" || $0.name == "Bip001 Eyeball_R" }
 
         // the pose she was bound in: each bone's bind matrix under its parent's (a bone no vertex hangs on: the first frame's)
         let inv = model.inverseBind
@@ -59,6 +67,7 @@ final class Body {
         }
         current = bindPose
         apply(current)
+        headBind = head?.simdWorldOrientation ?? headBind
 
         let inverseValues = inv.map { NSValue(scnMatrix4: SCNMatrix4($0)) }
         for mesh in f.meshes {
@@ -84,7 +93,7 @@ final class Body {
             node.name = mesh.name
             let skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: inverseValues,
                                      boneWeights: weights, boneIndices: indices)
-            skinner.skeleton = root
+            skinner.skeleton = rig
             node.skinner = skinner
             node.castsShadow = true
             // (she leaves her bind pose's box: never culled)
@@ -147,7 +156,42 @@ final class Body {
         }
         current = pose
         apply(pose)
+        look()
+        // she stays over the middle of the floor: the clips stand her where the room had her (at a table), the stance at the origin
+        if let hips {
+            let at = rig.simdConvertPosition(hips.simdWorldPosition, from: nil)
+            let want = SIMD3<Float>(-at.x, clip == nil ? Stance.lift : 0, -at.z)
+            let k = centred ? Float(min(dt * 3.0, 1.0)) : 1
+            offset = simd_mix(offset, want, SIMD3(repeating: k))
+            centred = true
+            rig.simdPosition = offset
+        }
     }
+
+    /// Where she looks (world; nil: straight ahead as the clip has her eyes).
+    var gaze: SIMD3<Float>?
+    private var eyes: [SCNNode] = []
+    private var head: SCNNode?
+    private var eyeTurn = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+
+    /// The eyeballs turned towards the gaze, as far as eyes go (the head's own forward is the bind pose's +Z).
+    private func look() {
+        guard let gaze, let head, !eyes.isEmpty else { return }
+        let headRot = head.simdWorldOrientation * headBind.inverse
+        let forward = simd_act(headRot, SIMD3<Float>(0, 0, 1))
+        let mid = eyes.reduce(SIMD3<Float>(repeating: 0)) { $0 + $1.simdWorldPosition } / Float(eyes.count)
+        let to = simd_normalize(gaze - mid)
+        // Half the way, and no further than 12 degrees: her eyeballs are large (1.75 cm of radius - measured), and at a real
+        // eye's 28 degrees the iris was out of the lids.  A glance that follows, not a stare.
+        let full = simd_quatf(from: forward, to: to)
+        let angle = min(full.angle * 0.5, 12.0 * .pi / 180)
+        let want = full.angle > 1e-4 ? simd_quatf(angle: angle, axis: full.axis) : simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
+        eyeTurn = simd_slerp(eyeTurn, want, 0.12)
+        for e in eyes {
+            e.simdWorldOrientation = eyeTurn * e.simdWorldOrientation
+        }
+    }
+    private var headBind = simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
 
     private func apply(_ pose: [BonePose]) {
         for (i, n) in bones.enumerated() {
@@ -176,6 +220,10 @@ final class Body {
 
 /// A standing pose out of the bind pose (arms out level): the arms let down, a breath, a slow sway of the weight.
 enum Stance {
+    /// (for the checks: MISHI_FOOT = "x,y,z,angle,lift" - the axis and angle that set the feet flat, the body's lift)
+    static let foot: [Float] = (ProcessInfo.processInfo.environment["MISHI_FOOT"] ?? "0,0,1,0.6,-0.06").split(separator: ",").compactMap { Float($0) }
+    static var lift: Float { foot.count > 4 ? foot[4] : 0 }
+
     static func standing(bind: [BonePose], names: [String], time: Double) -> [BonePose] {
         var p = bind
         func turn(_ name: String, _ q: simd_quatf) {
@@ -189,6 +237,11 @@ enum Stance {
         turn("Bip001 R UpperArm", simd_quatf(angle: -1.18 - 0.01 * breath, axis: SIMD3(0, 1, 0)))
         turn("Bip001 L Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
         turn("Bip001 R Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
+        if foot.count > 3, foot[3] != 0 {
+            let q = simd_quatf(angle: foot[3], axis: simd_normalize(SIMD3(foot[0], foot[1], foot[2])))
+            turn("Bip001 L Foot", q)
+            turn("Bip001 R Foot", q)
+        }
         turn("Bip001 Spine1", simd_quatf(angle: 0.012 * breath, axis: SIMD3(0, 0, 1)))
         turn("Bip001 Spine", simd_quatf(angle: 0.02 * sway, axis: SIMD3(1, 0, 0)))
         turn("Bip001 Head", simd_quatf(angle: 0.03 * sin(t * 0.4), axis: SIMD3(1, 0, 0)))

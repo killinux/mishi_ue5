@@ -54,11 +54,15 @@ enum Materials {
         }
         m.setValue(NSNumber(value: detail), forKey: "detailAmount")
         m.setValue(NSNumber(value: name.contains("face") ? 22.0 : 60.0), forKey: "detailTiling")
+        m.setValue(NSValue(scnVector3: Stage.keyDirection), forKey: "keyDir")
+        m.setValue(NSNumber(value: 0.055), forKey: "scatter")
         m.shaderModifiers = [.surface: """
         #pragma arguments
         texture2d<float> detailTex;
         float detailAmount;
         float detailTiling;
+        float3 keyDir;
+        float scatter;
         #pragma body
         constexpr sampler detailSampler(filter::linear, mip_filter::linear, address::repeat);
         // (the albedo's alpha is another mask, and the image comes premultiplied by it: undone)
@@ -69,11 +73,17 @@ enum Materials {
         _surface.roughness = 1.0 - gloss;
         // the tiled pores: a second normal over the first, in the surface's own frame
         float3 dn = detailTex.sample(detailSampler, _surface.diffuseTexcoord * detailTiling).xyz * 2.0 - 1.0;
-        float3 n = normalize(_surface.normal + (_surface.tangent * dn.x + _surface.bitangent * dn.y) * detailAmount * 0.6);
+        float3 n = normalize(_surface.normal + (_surface.tangent * dn.x + _surface.bitangent * dn.y) * detailAmount * 0.28);
         _surface.normal = n;
         // light let through the skin: a warm rise where the surface turns away (the game's translucent colour)
         float rim = pow(1.0 - clamp(dot(n, _surface.view), 0.0, 1.0), 3.0);
-        _surface.emission.rgb += _surface.diffuse.rgb * float3(0.66, 0.10, 0.06) * rim * 0.10;
+        _surface.emission.rgb += _surface.diffuse.rgb * float3(0.66, 0.10, 0.06) * rim * 0.08;
+        // ... and where the key light leaves it: red carried round the terminator into the shade (a pre-integrated skin's
+        // band, done by hand: the lamps do not move)
+        float3 l = normalize((scn_frame.viewTransform * float4(keyDir, 0.0)).xyz);
+        float nl = dot(n, l);
+        float band = smoothstep(-0.35, 0.0, nl) * (1.0 - smoothstep(0.0, 0.4, nl));
+        _surface.emission.rgb += _surface.diffuse.rgb * float3(0.85, 0.20, 0.12) * band * scatter;
         """]
         // (for the checks: MISHI_SKIN = flat | nonormal | noao | nomod)
         switch ProcessInfo.processInfo.environment["MISHI_SKIN"] ?? "" {
@@ -146,6 +156,9 @@ enum Materials {
         m.diffuse.contents = UIColor.white
         m.roughness.contents = 0.18
         m.metalness.contents = 0.0
+        m.clearCoat.contents = 1.0
+        m.clearCoatRoughness.contents = 0.04
+        m.blendMode = .replace
         for (key, tex) in [("irisTex", "pc_a_nk_eye_iris_rgbx_Albedo"), ("scleraTex", "pc_common_eye_sclera_rgbx_Albedo"),
                            ("maskTex", "pc_common_eye_iris_rgbx_Mask"), ("occTex", "pc_common_eye_rgbx_Occlusion")] {
             // (the iris and the sclera are colours; the mask and the occlusion are numbers)

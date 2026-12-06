@@ -4,30 +4,34 @@ import SceneKit
 import UIKit
 
 final class Stage {
+    /// Towards the key lamp (world), for the skin's own terminator.
+    static let keyDirection: SCNVector3 = {
+        let v = simd_normalize(SIMD3<Float>(2.4, 2.9 - 1.0, 2.4))
+        return SCNVector3(v.x, v.y, v.z)
+    }()
+
     let scene = SCNScene()
     let cameraNode = SCNNode()
     let turntable = SCNNode()
     let key = SCNNode()
 
     init() {
-        scene.background.contents = UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1)
+        scene.background.contents = UIColor(red: 0.030, green: 0.031, blue: 0.036, alpha: 1)
         scene.lightingEnvironment.contents = Stage.surround()
-        scene.lightingEnvironment.intensity = 0.9
+        scene.lightingEnvironment.intensity = 0.62
 
         scene.rootNode.addChildNode(turntable)
         // the floor goes into the dark of the room: no horizon
-        scene.fogColor = UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1)
-        scene.fogStartDistance = 4.5
-        scene.fogEndDistance = 11
-        scene.fogDensityExponent = 1.5
+        scene.fogColor = UIColor(red: 0.030, green: 0.031, blue: 0.036, alpha: 1)
+        scene.fogStartDistance = 3.2
+        scene.fogEndDistance = 9
+        scene.fogDensityExponent = 1.0
 
         // the floor: a wide disc of light that dies away into the dark of the room (no horizon line)
         let plane = SCNPlane(width: 40, height: 40)
         let fm = SCNMaterial()
-        fm.lightingModel = .physicallyBased
-        fm.diffuse.contents = UIColor(white: 0.055, alpha: 1)
-        fm.roughness.contents = 0.5
-        fm.metalness.contents = 0.0
+        fm.lightingModel = .lambert          // (lit by the lamps only: the surround does not wash it grey)
+        fm.diffuse.contents = Stage.floorPool().cgImage
         plane.materials = [fm]
         let floorNode = SCNNode(geometry: plane)
         floorNode.eulerAngles.x = -.pi / 2
@@ -42,16 +46,16 @@ final class Stage {
             l.color = color
             if shadows {
                 l.castsShadow = true
-                l.shadowMode = .deferred
+                l.shadowMode = .forward
                 l.shadowMapSize = CGSize(width: 4096, height: 4096)
-                l.shadowSampleCount = 16
-                l.shadowRadius = 4
-                l.shadowBias = 2
-                l.shadowColor = UIColor(white: 0, alpha: 0.75)
-                l.orthographicScale = 3
-                l.zNear = 0.1
-                l.zFar = 20
-                l.automaticallyAdjustsShadowProjection = true
+                l.shadowSampleCount = 24
+                l.shadowRadius = 5
+                l.shadowBias = 1.5
+                l.shadowColor = UIColor(white: 0, alpha: 0.7)
+                l.automaticallyAdjustsShadowProjection = false
+                l.orthographicScale = 2.6
+                l.zNear = 0.5
+                l.zFar = 12
             }
             n.light = l
             n.position = at
@@ -59,11 +63,10 @@ final class Stage {
             scene.rootNode.addChildNode(n)
             return n
         }
-        let k = light(.directional, 1150, UIColor(red: 1.0, green: 0.96, blue: 0.92, alpha: 1), at: SCNVector3(1.6, 3.0, 2.6), shadows: true)
-        key.addChildNode(SCNNode())
-        _ = k
-        _ = light(.directional, 380, UIColor(red: 0.82, green: 0.88, blue: 1.0, alpha: 1), at: SCNVector3(-2.8, 1.4, 1.5))
-        _ = light(.directional, 900, UIColor(red: 1.0, green: 0.93, blue: 0.86, alpha: 1), at: SCNVector3(-1.2, 2.4, -3.0))
+        _ = light(.directional, 1400, UIColor(red: 1.0, green: 0.975, blue: 0.95, alpha: 1), at: SCNVector3(2.4, 2.9, 2.4), shadows: true)
+        _ = light(.directional, 260, UIColor(red: 0.80, green: 0.87, blue: 1.0, alpha: 1), at: SCNVector3(-3.0, 1.2, 1.8))
+        _ = light(.directional, 950, UIColor(red: 1.0, green: 0.94, blue: 0.88, alpha: 1), at: SCNVector3(-2.2, 2.3, -2.8))
+        _ = light(.directional, 520, UIColor(red: 0.86, green: 0.90, blue: 1.0, alpha: 1), at: SCNVector3(2.6, 1.8, -2.6))
 
         let cam = SCNCamera()
         cam.fieldOfView = 32
@@ -71,7 +74,11 @@ final class Stage {
         cam.zFar = 60
         cam.wantsHDR = true
         cam.wantsExposureAdaptation = false
-        cam.exposureOffset = 0.0
+        cam.exposureOffset = -0.25
+        cam.contrast = 0.18
+        cam.saturation = 0.98
+        cam.vignettingIntensity = 0.35
+        cam.vignettingPower = 1.2
         cam.bloomIntensity = 0.25
         cam.bloomThreshold = 0.95
         cam.bloomBlurRadius = 10
@@ -80,12 +87,20 @@ final class Stage {
         cam.screenSpaceAmbientOcclusionBias = 0.02
         cam.screenSpaceAmbientOcclusionDepthThreshold = 0.1
         cam.screenSpaceAmbientOcclusionNormalThreshold = 0.3
+        cam.wantsDepthOfField = true
+        cam.fStop = 2.2
+        cam.focalLength = 42          // (24 mm of sensor at 32 degrees)
+        cam.sensorHeight = 24
+        cam.apertureBladeCount = 7
+        cam.focalBlurSampleCount = 25
+        cam.focusDistance = 4.3
+        cam.fieldOfView = 32
         cameraNode.camera = cam
         resetCamera()
         scene.rootNode.addChildNode(cameraNode)
     }
 
-    var target = SCNVector3(0, 0.92, 0)
+    var target = SCNVector3(0, 0.78, 0)
 
     func resetCamera() {
         // (for the checks: MISHI_CAM = "x,y,z,tx,ty,tz[,fov]")
@@ -99,7 +114,8 @@ final class Stage {
                 return
             }
         }
-        cameraNode.position = SCNVector3(0.0, 1.05, 3.9)
+        cameraNode.camera?.fieldOfView = 32
+        cameraNode.position = SCNVector3(0.0, 0.95, 4.3)
         cameraNode.look(at: target)
     }
 
@@ -110,11 +126,11 @@ final class Stage {
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             let c = ctx.cgContext
-            UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1).setFill()
+            UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1).setFill()
             c.fill(CGRect(origin: .zero, size: size))
-            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0.16, alpha: 1).cgColor, UIColor(white: 0.07, alpha: 1).cgColor,
-                               UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1).cgColor] as CFArray, locations: [0, 0.45, 1])!
-            c.drawRadialGradient(g, startCenter: CGPoint(x: 512, y: 512), startRadius: 0, endCenter: CGPoint(x: 512, y: 512), endRadius: 250, options: [])
+            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0.62, alpha: 1).cgColor, UIColor(white: 0.30, alpha: 1).cgColor,
+                               UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1).cgColor] as CFArray, locations: [0, 0.4, 1])!
+            c.drawRadialGradient(g, startCenter: CGPoint(x: 512, y: 512), startRadius: 0, endCenter: CGPoint(x: 512, y: 512), endRadius: 150, options: [])
         }
     }
 

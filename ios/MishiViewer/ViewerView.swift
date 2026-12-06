@@ -9,6 +9,7 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     @Published var motion = ""
     @Published var paused = false
     @Published var turning = false
+    @Published var eyesOn = true
     @Published var error: String?
     weak var view: SCNView?
 
@@ -44,6 +45,13 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     }
 
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        if let cam = renderer.pointOfView { body?.gaze = eyesOn ? cam.simdWorldPosition : nil }
+        // the lens is focused on what the view turns about: sharp where one looks, the far floor soft
+        if let node = renderer.pointOfView, let cam = node.camera, let v = view {
+            let target = v.defaultCameraController.target
+            let d = simd_distance(node.simdWorldPosition, SIMD3(target.x, target.y, target.z))
+            cam.focusDistance = CGFloat(max(d, 0.15))
+        }
         body?.update(at: time)
         if turning { stage.turntable.eulerAngles.y += 0.004 }
     }
@@ -99,6 +107,7 @@ struct ViewerView: View {
                     HStack(spacing: 8) {
                         chip(viewer.paused ? "继续" : "暂停", on: viewer.paused) { viewer.togglePause() }
                         chip("转台", on: viewer.turning) { viewer.turning.toggle() }
+                        chip("注视", on: viewer.eyesOn) { viewer.eyesOn.toggle() }
                         chip("复位", on: false) { viewer.reset() }
                         chip("隐藏面板", on: false) { panel = false }
                     }
