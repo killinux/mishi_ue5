@@ -177,7 +177,9 @@ void AMishiCameraPawn::Pan(float DxPixels, float DyPixels)
 		ClosePanU = ClosePanU.GetClampedToMaxSize(0.25);
 		return;
 	}
-	PanU -= RightU * (DxPixels * PanPerPixel) - UpU * (DyPixels * PanPerPixel);
+	// (as in Blender: a pixel moves the view by as much as it shows at her distance - further out, a bigger step)
+	const float K = PanPerPixel * FMath::Clamp(Zoom / FMath::Max(Rig.Zoom, 0.01f), 0.2f, 5.f);
+	PanU -= RightU * (DxPixels * K) - UpU * (DyPixels * K);
 }
 
 void AMishiCameraPawn::CycleFov()
@@ -461,11 +463,7 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 		// (a close-up may go in to 10 cm from the bone it rides on)
 		Zoom = CloseUp > 0 ? FMath::Clamp(Zoom, 0.10f / FMath::Max(float(Orbit(Y).Size()), 0.01f), ZoomMax())
 			: FMath::Clamp(Zoom, Rig.ZoomMin, ZoomMax());
-		// the pan stays inside the box the game allows (anchor space)
-		const FVector Box = Rig.BoxCenter - Rig.Target;
-		PanU.X = FMath::Clamp(PanU.X, Box.X - Rig.BoxExtent.X, Box.X + Rig.BoxExtent.X);
-		PanU.Y = FMath::Clamp(PanU.Y, Box.Y - Rig.BoxExtent.Y, Box.Y + Rig.BoxExtent.Y);
-		PanU.Z = FMath::Clamp(PanU.Z, Box.Z - Rig.BoxExtent.Z, Box.Z + Rig.BoxExtent.Z);
+		// (the pan is free - the game kept it inside a box round her; user 12-06 wants the view moved up and down as in Blender)
 	}
 	const FVector2D O = Orbit(Y);
 	// Unity: rot = anchor.rotation * Euler(0, yaw, 0); offset = rot * (0, height, -radius) * zoom; the camera looks at the target

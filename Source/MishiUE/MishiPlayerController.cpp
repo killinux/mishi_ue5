@@ -947,8 +947,25 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 	if (Cam && bHave && bHadCursor)
 	{
 		const FVector2D D = Cursor - LastCursor;
-		if (IsInputKeyDown(EKeys::LeftMouseButton))
-			Cam->Turn(D.X, D.Y);
+		// Blender's way as well (user 12-06): the middle button - or Alt with the left, Blender's "emulate 3 button mouse" -
+		// turns the view round her, with Shift it moves the view (up, down, aside), with Ctrl it goes in and out
+		const bool bAlt = IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt);
+		const bool bShift = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+		const bool bCtrl = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
+		const bool bLeft = IsInputKeyDown(EKeys::LeftMouseButton);
+		const bool bBlender = IsInputKeyDown(EKeys::MiddleMouseButton) || (bAlt && bLeft);
+		if (bBlender)
+		{
+			MiddleTravel += D.Size();
+			if (bShift) Cam->Pan(D.X, D.Y);
+			else if (bCtrl) Cam->ZoomBy(-D.Y * 0.05f);
+			else Cam->Turn(D.X, D.Y);
+		}
+		else if (bLeft)
+		{
+			if (bShift) Cam->Pan(D.X, D.Y);
+			else Cam->Turn(D.X, D.Y);
+		}
 		if (IsInputKeyDown(EKeys::RightMouseButton))
 			Cam->Pan(D.X, D.Y);
 	}
@@ -958,7 +975,9 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 	{
 		if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) Cam->ZoomBy(1.f);
 		if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) Cam->ZoomBy(-1.f);
-		if (WasInputKeyJustPressed(EKeys::MiddleMouseButton) || WasInputKeyJustPressed(EKeys::Home)) Cam->ResetView();
+		// the middle button clicked without a drag (or Home): the game's own view again
+		if (WasInputKeyJustPressed(EKeys::MiddleMouseButton)) MiddleTravel = 0.f;
+		if ((WasInputKeyJustReleased(EKeys::MiddleMouseButton) && MiddleTravel < 4.f) || WasInputKeyJustPressed(EKeys::Home)) Cam->ResetView();
 		if (WasInputKeyJustPressed(EKeys::F)) Cam->SetCloseUp((Cam->GetCloseUp() + 1) % 3);     // the face, the chest, the orbit
 		if (WasInputKeyJustPressed(EKeys::LeftBracket)) Cam->FovBy(-5.f);                       // the field of view: narrower / wider
 		if (WasInputKeyJustPressed(EKeys::RightBracket)) Cam->FovBy(5.f);

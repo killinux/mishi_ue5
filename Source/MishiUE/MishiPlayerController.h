@@ -77,6 +77,8 @@ private:
 	TWeakObjectPtr<AActor> Backdrop;
 
 	struct FStage { FString Id, Map; float Yaw = 0.f; };
+	/** Pixels the cursor went with the middle button down: a click (a few) resets the view, a drag turns it. */
+	float MiddleTravel = 0.f;
 	TArray<FStage> Stages;                          // the stages there are a level of (found once)
 	bool bStagesFound = false;
 	int32 StageIndex = 0;
