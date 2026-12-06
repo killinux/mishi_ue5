@@ -1,4 +1,5 @@
 #include "MishiCouple.h"
+#include "MishiDress.h"
 #include "MishiUE.h"
 #include "MishiAnimInstance.h"
 #include "Animation/AnimSequence.h"
@@ -26,9 +27,8 @@ AMishiCouple::AMishiCouple()
 	Her->SetupAttachment(Origin);
 	His = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("His"));
 	His->SetupAttachment(Origin);
-	Dress = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Dress"));
+	Dress = CreateDefaultSubobject<UMishiDress>(TEXT("Dress"));
 	Dress->SetupAttachment(Her);
-	Dress->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Dress->BoundsScale = 6.f;
 	Dress->LightingChannels.bChannel0 = false;
 	Dress->LightingChannels.bChannel1 = true;
@@ -287,17 +287,13 @@ void AMishiCouple::SetOutfit(int32 Index)
 	if (!Mesh)
 	{
 		// her own body again
-		Dress->SetLeaderPoseComponent(nullptr);
-		Dress->SetSkeletalMeshAsset(nullptr);
-		Dress->SetVisibility(false);
+		Dress->Wear(nullptr, nullptr);
 		Her->SetVisibility(true);
 		return;
 	}
-	// the other body rides on hers: every bone of the same name where hers is (her clips, her bone cloth); hers stays animated
-	// (it is always ticked) but out of the picture
-	Dress->SetSkeletalMeshAsset(Mesh);
-	Dress->SetLeaderPoseComponent(Her);
-	Dress->SetVisibility(true);
+	// the other body rides on hers: every bone of the same name where hers is (her clips, her bone cloth), the rest under their
+	// parents; hers stays animated (it is always ticked) but out of the picture
+	Dress->Wear(Mesh, Her);
 	Her->SetVisibility(false);
 }
 

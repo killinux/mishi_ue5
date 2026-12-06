@@ -170,9 +170,9 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Mishi")
 	TObjectPtr<USkeletalMeshComponent> His;
 
-	/** Another outfit of hers: its body follows hers bone by bone (leader pose) while hers is hidden. */
+	/** Another outfit of hers: its body follows hers bone by bone (UMishiDress) while hers is hidden. */
 	UPROPERTY(VisibleAnywhere, Category = "Mishi")
-	TObjectPtr<USkeletalMeshComponent> Dress;
+	TObjectPtr<class UMishiDress> Dress;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mishi")
 	TObjectPtr<UAudioComponent> Voice;

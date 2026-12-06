@@ -1117,8 +1117,10 @@ powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
 
 12-06 用户："加个隐藏衣服的功能"、"还有能选衣服，换衣服的功能，可以先用inase做实验"。
 - 游戏的战斗服模型是"身体 + 衣服"合成的一整个网格，衣服下面没有身体，所以不能只藏衣服的材质。做法是**换整个身体**：
-  `AMishiCouple::Dress` 是第二个骨骼网格，用 Leader Pose 跟着她原来的身体（同名骨骼，动作、骨骼布料都照用），原来的身体隐藏
-  （它一直在 tick，不会停）。服装的模型是别的切片已经导入的身体（同一套骨架），打包时 `/Game/Mishi` 整个都会带上。
+  `AMishiCouple::Dress`（`UMishiDress`，一个 PoseableMesh）每帧在她的动作和骨骼布料算完后按骨骼名字复制她的姿势，原来的身体隐藏
+  （它一直在 tick，不会停）。**不用引擎的 Leader Pose**：服装多出来的骨骼（a08 的小腿 / 大腿 / 上臂扭转骨，裸身的大腿、上臂扭转骨和
+  小腿辅助骨，a06 都没有）会被它留在绑定姿势的位置，皮肤被拉回去——用户看到"脚踝有问题"、"手臂手肘的位置也有问题"。
+  现在这些骨骼挂在父骨骼下、保持服装自己的相对位置，跟着腿和手臂走（只是不会额外扭转）。服装的模型是别的切片已经导入的身体（同一套骨架），打包时 `/Game/Mishi` 整个都会带上。
 - slice.json `"outfits": [{"label", "mesh", "nude"}]`：mesh 空 = 切片自己的身体；`nude` 那一套就是"隐藏衣服"换上的。
   `Tools/inase_outfits.py` 给 `a06_s01`、`a08_s01` 写上：审音者（a06）、嫉妒女神（a08）、无（`eros04_10` 的裸身 `pc_a01_nk`）。
   **重跑 make_showcase.py 后要再跑一次它**，然后 `import_slice.py <切片> level`（关卡里的 SliceJson 才更新）。
