@@ -1,0 +1,168 @@
+// Her materials from the game's own maps (ripper_tpose's cache): skin (albedo, normal, MGAC: G gloss, B occlusion), hair,
+// eyes (the game's eye is composed in the eyeball's UV square: iris, sclera, mask), brows, teeth.
+import SceneKit
+import UIKit
+
+enum Materials {
+    static func all(_ model: Model) -> [String: SCNMaterial] {
+        ["pc_a01_nk_body": skin(model, "pc_a01_nk_body", detail: 0.5),
+         "pc_a_nk_face": skin(model, "pc_a_nk_face", detail: 0.4),
+         "pc_common_tooth": teeth(model),
+         "pc_a_nk_eyes": eyes(model),
+         "pc_a_nk_eyebrow": brows(model),
+         "pc_a_nk_tears": hidden(),
+         "pc_a_nk_hair": hair(model)]
+    }
+
+    private static func set(_ p: SCNMaterialProperty, _ url: URL?, components: SCNColorMask? = nil) {
+        guard let url else { return }
+        p.contents = url
+        p.wrapS = .repeat
+        p.wrapT = .repeat
+        p.mipFilter = .linear
+        p.maxAnisotropy = 8
+        if let components { p.textureComponents = components }
+    }
+
+    static func skin(_ model: Model, _ name: String, detail: Float) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = name
+        m.lightingModel = .physicallyBased
+        set(m.diffuse, model.texture(name + "_rgbx_Albedo"))
+        set(m.normal, model.texture(name + "_rgbx_Normal__nrm"))
+        // MGAC: the gloss in green (turned into roughness below), the occlusion in blue
+        set(m.roughness, model.texture(name + "_rgbx_MGAC"), components: .green)
+        set(m.ambientOcclusion, model.texture(name + "_rgbx_MGAC"), components: .blue)
+        m.ambientOcclusion.intensity = 0.7
+        m.metalness.contents = 0.0
+        if let d = model.texture("pc_common_detailskin_rgbx_Normal__nrm") {
+            let p = SCNMaterialProperty(contents: d)
+            p.wrapS = .repeat; p.wrapT = .repeat; p.mipFilter = .linear
+            m.setValue(p, forKey: "detailTex")
+        }
+        m.setValue(NSNumber(value: detail), forKey: "detailAmount")
+        m.setValue(NSNumber(value: name.contains("face") ? 22.0 : 60.0), forKey: "detailTiling")
+        m.shaderModifiers = [.surface: """
+        #pragma arguments
+        texture2d<float> detailTex;
+        float detailAmount;
+        float detailTiling;
+        #pragma body
+        constexpr sampler detailSampler(filter::linear, mip_filter::linear, address::repeat);
+        // gloss -> roughness (the game's smoothness 0.85 on the map)
+        float gloss = clamp(_surface.roughness * 0.85 * 1.12, 0.0, 1.0);
+        _surface.roughness = 1.0 - gloss;
+        // the tiled pores: a second normal over the first, in the surface's own frame
+        float3 dn = detailTex.sample(detailSampler, _surface.diffuseTexcoord * detailTiling).xyz * 2.0 - 1.0;
+        float3 n = normalize(_surface.normal + (_surface.tangent * dn.x + _surface.bitangent * dn.y) * detailAmount * 0.6);
+        _surface.normal = n;
+        // light let through the skin: a warm rise where the surface turns away (the game's translucent colour)
+        float rim = pow(1.0 - clamp(dot(n, _surface.view), 0.0, 1.0), 3.0);
+        _surface.emission.rgb += _surface.diffuse.rgb * float3(0.66, 0.10, 0.06) * rim * 0.10;
+        """]
+        return m
+    }
+
+    static func teeth(_ model: Model) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        set(m.diffuse, model.texture("pc_common_tooth_rgbx_Albedo"))
+        set(m.normal, model.texture("pc_common_tooth_rgbx_Normal__nrm"))
+        m.roughness.contents = 0.25
+        m.metalness.contents = 0.0
+        return m
+    }
+
+    static func hair(_ model: Model) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = "hair"
+        m.lightingModel = .physicallyBased
+        set(m.diffuse, model.texture("pc_a_nk_hair_rgbx_Albedo"))
+        set(m.normal, model.texture("pc_common_hair_rgbx_Normal__nrm"))
+        m.normal.intensity = 0.6
+        m.roughness.contents = 0.42
+        m.metalness.contents = 0.0
+        m.isDoubleSided = true
+        // the strands' cards: cut at the game's threshold
+        m.shaderModifiers = [.surface: """
+        #pragma body
+        if (_surface.diffuse.a < 0.5) { discard_fragment(); }
+        _surface.diffuse.rgb *= float3(0.981, 0.93, 0.93);
+        """]
+        return m
+    }
+
+    static func brows(_ model: Model) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        set(m.diffuse, model.texture("pc_a_nk_eyebrow_rgbx_Albedo"))
+        m.roughness.contents = 0.7
+        m.metalness.contents = 0.0
+        m.blendMode = .alpha
+        m.transparencyMode = .aOne
+        m.writesToDepthBuffer = false
+        m.isDoubleSided = true
+        return m
+    }
+
+    static func hidden() -> SCNMaterial {
+        let m = SCNMaterial()
+        m.transparency = 0
+        m.writesToDepthBuffer = false
+        m.colorBufferWriteMask = []
+        return m
+    }
+
+    static func eyes(_ model: Model) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = "eyes"
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = UIColor.white
+        m.roughness.contents = 0.18
+        m.metalness.contents = 0.0
+        for (key, tex) in [("irisTex", "pc_a_nk_eye_iris_rgbx_Albedo"), ("scleraTex", "pc_common_eye_sclera_rgbx_Albedo"),
+                           ("maskTex", "pc_common_eye_iris_rgbx_Mask"), ("occTex", "pc_common_eye_rgbx_Occlusion")] {
+            if let url = model.texture(tex) {
+                let p = SCNMaterialProperty(contents: url)
+                p.mipFilter = .linear
+                m.setValue(p, forKey: key)
+            }
+        }
+        // Pinkcore/Heros/Eye with the game's numbers (see Tools/mishi_materials.py EYE_CODE), without the parallax
+        m.shaderModifiers = [.surface: """
+        #pragma arguments
+        texture2d<float> irisTex;
+        texture2d<float> scleraTex;
+        texture2d<float> maskTex;
+        texture2d<float> occTex;
+        #pragma body
+        constexpr sampler eyeSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);
+        float2 uv = _surface.diffuseTexcoord;
+        float2 p = uv - 0.5;
+        float pivot = 0.433 * 0.5;
+        float pivot2 = pivot * pivot;
+        float width = 0.369 * 0.01;
+        float d2 = (dot(p, p) - pivot2) * 5.0 + pivot2;
+        float inStart = (pivot2 - 0.0001 - width) * (1.0 - 0.661);
+        float inEnd = pivot2 - width;
+        float outEnd = mix(pivot2 + width + 0.0001, 0.25, 0.21);
+        float ringIn = smoothstep(0.0, 1.0, clamp((d2 - inStart) / (inEnd - inStart), 0.0, 1.0));
+        float ringOut = smoothstep(0.0, 1.0, clamp((d2 - outEnd) / (pivot2 + width - outEnd), 0.0, 1.0));
+        float ring = clamp(ringIn + ringOut - 1.0, 0.0, 1.0);
+        float2 mask = maskTex.sample(eyeSampler, p * 0.6 + 0.5).rg;
+        float irisW = mask.r;
+        float pupilScale = mix(0.75, 0.35, 0.56);
+        float2 irisUV = p * (pupilScale * 0.6) + 0.5;
+        float3 iris = irisTex.sample(eyeSampler, irisUV).rgb;
+        float3 sclera = scleraTex.sample(eyeSampler, p * 0.864 + 0.5).rgb;
+        float3 albedo = mix(sclera, iris, irisW);
+        albedo = mix(albedo, float3(0.461, 0.472, 0.528), ring);
+        float occ = occTex.sample(eyeSampler, uv).r;
+        albedo *= 1.0 - occ * mix(0.5, 0.3, irisW);
+        _surface.diffuse.rgb = albedo;
+        _surface.roughness = mix(0.2, 0.35, irisW);
+        _surface.emission.rgb += iris * irisW * 0.08;
+        """]
+        return m
+    }
+}

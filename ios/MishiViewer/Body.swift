@@ -1,0 +1,197 @@
+// Her body in the scene: a node per bone, the two skinned meshes, and the player that moves the bones through a clip.
+import SceneKit
+import simd
+
+struct BonePose {
+    var position: SIMD3<Float>
+    var rotation: simd_quatf
+    var scale: SIMD3<Float>
+}
+
+final class Body {
+    let model: Model
+    let root = SCNNode()
+    private(set) var bones: [SCNNode] = []
+    private(set) var meshNodes: [SCNNode] = []
+    private var bindPose: [BonePose] = []
+    private var clipIndex: [String: Int] = [:]
+
+    // what plays
+    private(set) var motion: String = ""
+    private var clip: ModelFile.Clip?
+    private var clipLoops = true
+    private var clock: Double = 0
+    private var lastTime: TimeInterval?
+    private var fadeFrom: [BonePose] = []
+    private var fade: Double = 1
+    var speed: Double = 1
+    var paused = false
+    private var current: [BonePose] = []
+
+    init(model: Model, materials: [String: SCNMaterial]) {
+        self.model = model
+        let f = model.file
+        root.name = "body"
+        for (i, name) in f.bones.enumerated() {
+            let n = SCNNode()
+            n.name = name
+            bones.append(n)
+            _ = i
+        }
+        for (i, p) in f.parents.enumerated() {
+            (p >= 0 ? bones[p] : root).addChildNode(bones[i])
+        }
+        for (i, c) in f.clips.enumerated() { clipIndex[c.name] = i }
+
+        // the pose she was bound in: each bone's bind matrix under its parent's (a bone no vertex hangs on: the first frame's)
+        let inv = model.inverseBind
+        let world = inv.map { $0.inverse }
+        let first = f.clips.first.map { model.floats($0.offset, f.bones.count * 10) }
+        for i in 0 ..< f.bones.count {
+            let p = f.parents[i]
+            let identity = inv[i] == matrix_identity_float4x4
+            if identity, let fr = first {
+                bindPose.append(Body.pose(fr, i))
+            } else {
+                let local = p >= 0 ? (inv[p] == matrix_identity_float4x4 ? world[i] : inv[p] * world[i]) : world[i]
+                bindPose.append(Body.decompose(local))
+            }
+        }
+        current = bindPose
+        apply(current)
+
+        let inverseValues = inv.map { NSValue(scnMatrix4: SCNMatrix4($0)) }
+        for mesh in f.meshes {
+            let nv = mesh.vertices
+            func source(_ semantic: SCNGeometrySource.Semantic, _ offset: Int, _ comps: Int) -> SCNGeometrySource {
+                SCNGeometrySource(data: model.slice(offset, nv * comps * 4), semantic: semantic, vectorCount: nv, usesFloatComponents: true,
+                                  componentsPerVector: comps, bytesPerComponent: 4, dataOffset: 0, dataStride: comps * 4)
+            }
+            let weights = source(.boneWeights, mesh.bone_weights, 4)
+            let indices = SCNGeometrySource(data: model.slice(mesh.bone_indices, nv * 8), semantic: .boneIndices, vectorCount: nv,
+                                            usesFloatComponents: false, componentsPerVector: 4, bytesPerComponent: 2, dataOffset: 0, dataStride: 8)
+            var elements: [SCNGeometryElement] = []
+            var mats: [SCNMaterial] = []
+            for part in mesh.parts {
+                elements.append(SCNGeometryElement(data: model.slice(part.offset, part.indices * 4), primitiveType: .triangles,
+                                                   primitiveCount: part.indices / 3, bytesPerIndex: 4))
+                mats.append(materials[part.material] ?? SCNMaterial())
+            }
+            let geometry = SCNGeometry(sources: [source(.vertex, mesh.positions, 3), source(.normal, mesh.normals, 3),
+                                                 source(.tangent, mesh.tangents, 4), source(.texcoord, mesh.uvs, 2)], elements: elements)
+            geometry.materials = mats
+            let node = SCNNode(geometry: geometry)
+            node.name = mesh.name
+            let skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: inverseValues,
+                                     boneWeights: weights, boneIndices: indices)
+            skinner.skeleton = root
+            node.skinner = skinner
+            node.castsShadow = true
+            // (she leaves her bind pose's box: never culled)
+            node.boundingBox = (SCNVector3(-3, -1, -3), SCNVector3(3, 3, 3))
+            root.addChildNode(node)
+            meshNodes.append(node)
+        }
+    }
+
+    var motions: [ModelFile.Motion] { model.file.parts.filter { $0.clip != nil && clipIndex[$0.clip!] != nil } }
+
+    /// A part of the slice by its name; "" is the pose she was bound in.
+    func play(_ name: String) {
+        fadeFrom = current
+        fade = 0
+        motion = name
+        clock = 0
+        if let part = model.file.parts.first(where: { $0.name == name }), let c = part.clip, let i = clipIndex[c] {
+            clip = model.file.clips[i]
+            clipLoops = true
+        } else {
+            clip = nil
+        }
+    }
+
+    func update(at time: TimeInterval) {
+        let dt = lastTime.map { min(time - $0, 0.1) } ?? 0
+        lastTime = time
+        if !paused { clock += dt * speed }
+        var pose = bindPose
+        if let c = clip {
+            let f = model.file
+            let nb = f.bones.count
+            let last = Double(c.frames - 1)
+            var t = clock * Double(f.fps)
+            t = clipLoops ? t.truncatingRemainder(dividingBy: max(last, 1)) : min(t, last)
+            let a = Int(t), b = min(a + 1, c.frames - 1)
+            let k = Float(t - Double(a))
+            model.data.withUnsafeBytes { raw in
+                let p = raw.baseAddress!.advanced(by: c.offset).assumingMemoryBound(to: Float.self)
+                let fa = UnsafeBufferPointer(start: p.advanced(by: a * nb * 10), count: nb * 10)
+                let fb = UnsafeBufferPointer(start: p.advanced(by: b * nb * 10), count: nb * 10)
+                for i in 0 ..< nb {
+                    let x = Body.pose(fa, i), y = Body.pose(fb, i)
+                    pose[i] = BonePose(position: simd_mix(x.position, y.position, SIMD3(repeating: k)),
+                                       rotation: simd_slerp(x.rotation, y.rotation, k), scale: simd_mix(x.scale, y.scale, SIMD3(repeating: k)))
+                }
+            }
+        } else {
+            pose = Stance.standing(bind: bindPose, names: model.file.bones, time: clock)
+        }
+        if fade < 1 {
+            fade = min(fade + dt / 0.45, 1)
+            let k = Float(fade * fade * (3 - 2 * fade))
+            for i in 0 ..< pose.count where i < fadeFrom.count {
+                pose[i] = BonePose(position: simd_mix(fadeFrom[i].position, pose[i].position, SIMD3(repeating: k)),
+                                   rotation: simd_slerp(fadeFrom[i].rotation, pose[i].rotation, k),
+                                   scale: simd_mix(fadeFrom[i].scale, pose[i].scale, SIMD3(repeating: k)))
+            }
+        }
+        current = pose
+        apply(pose)
+    }
+
+    private func apply(_ pose: [BonePose]) {
+        for (i, n) in bones.enumerated() {
+            n.simdPosition = pose[i].position
+            n.simdOrientation = pose[i].rotation
+            n.simdScale = pose[i].scale
+        }
+    }
+
+    static func pose<C: RandomAccessCollection>(_ f: C, _ i: Int) -> BonePose where C.Element == Float, C.Index == Int {
+        let b = f.startIndex + i * 10
+        return BonePose(position: SIMD3(f[b], f[b + 1], f[b + 2]),
+                        rotation: simd_normalize(simd_quatf(ix: f[b + 3], iy: f[b + 4], iz: f[b + 5], r: f[b + 6])),
+                        scale: SIMD3(f[b + 7], f[b + 8], f[b + 9]))
+    }
+
+    static func decompose(_ m: simd_float4x4) -> BonePose {
+        let x = SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z), y = SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z)
+        let z = SIMD3(m.columns.2.x, m.columns.2.y, m.columns.2.z)
+        var s = SIMD3(simd_length(x), simd_length(y), simd_length(z))
+        if simd_dot(simd_cross(x, y), z) < 0 { s = -s }          // (a mirror: through the origin, as the game's bones have it)
+        let r = simd_float3x3(x / s.x, y / s.y, z / s.z)
+        return BonePose(position: SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z), rotation: simd_quatf(r), scale: s)
+    }
+}
+
+/// A standing pose out of the bind pose (arms out level): the arms let down, a breath, a slow sway of the weight.
+enum Stance {
+    static func standing(bind: [BonePose], names: [String], time: Double) -> [BonePose] {
+        var p = bind
+        func turn(_ name: String, _ q: simd_quatf) {
+            if let i = names.firstIndex(of: name) { p[i].rotation = p[i].rotation * q }
+        }
+        let t = Float(time)
+        let breath = sin(t * 1.5)
+        let sway = sin(t * 0.55)
+        // (the bones' own axes: found by trying - see README; the left and right arms are mirror images)
+        turn("Bip001 L UpperArm", simd_quatf(angle: 1.18 + 0.01 * breath, axis: SIMD3(0, 1, 0)))
+        turn("Bip001 R UpperArm", simd_quatf(angle: -1.18 - 0.01 * breath, axis: SIMD3(0, 1, 0)))
+        turn("Bip001 L Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
+        turn("Bip001 R Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
+        turn("Bip001 Spine1", simd_quatf(angle: 0.012 * breath, axis: SIMD3(0, 0, 1)))
+        turn("Bip001 Spine", simd_quatf(angle: 0.02 * sway, axis: SIMD3(1, 0, 0)))
+        turn("Bip001 Head", simd_quatf(angle: 0.03 * sin(t * 0.4), axis: SIMD3(1, 0, 0)))
+        return p
+    }
+}

@@ -30,3 +30,9 @@ Tools/textures/*_preview.jpg
 
 # the packaging's file open order logs
 Build/
+
+# game assets copied from the Windows PC for the iOS app, and what is made from them: local only
+_transfer/
+ios/MishiViewer/Assets/
+ios/build/
+ios/*.xcodeproj/

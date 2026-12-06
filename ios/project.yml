@@ -1,0 +1,28 @@
+name: MishiViewer
+options:
+  bundleIdPrefix: local.mishi
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  MishiViewer:
+    type: application
+    platform: iOS
+    sources:
+      - path: MishiViewer
+        excludes:
+          - "Assets/**"
+      - path: MishiViewer/Assets
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.mishi.viewer
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 蜜室
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
