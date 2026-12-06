@@ -2,6 +2,7 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Internationalization/Regex.h"
 
 UMishiDress::UMishiDress()
 {
@@ -76,6 +77,33 @@ void UMishiDress::Wear(USkeletalMesh* Mesh, USkeletalMeshComponent* InLeader)
 	const TArray<FTransform> Mine = BindPose(Ref);
 	const USkeletalMesh* HerMesh = Cast<USkeletalMesh>(InLeader->GetSkinnedAsset());
 	const TArray<FTransform> Hers = HerMesh ? BindPose(HerMesh->GetRefSkeleton()) : TArray<FTransform>();
+	// The same name is not the same bone.  Only the body's own skeleton is one in every outfit; a skirt, a rope, a shoulder
+	// plate, an ankle helper or a weapon's bone of one outfit has a namesake in another that is another thing in another
+	// place (12-06, the log of all 65 outfits: skirt_L_01 10 to 35 cm off, shoulder_R turned 145 degrees, AC-ankle 120,
+	// Prop1 1.7 m) - and took its turns.  Such a bone, bound far from its namesake (4 cm, or 25 degrees past a trade of
+	// axes), is not hers: it goes with its parent as the outfit was made.
+	{
+		static const FRegexPattern Body(TEXT("^(Bip001-(Pelvis|Spine\\d?|Neck|Head|[LR]-(Clavicle|UpperArm|Forearm|Hand|Finger\\d+|Thigh|Calf|Foot|Toe0))")
+			TEXT("|root|pelvis|spine_0\\d|neck_0\\d|head|clavicle_[lr]|(thumb|index|middle|ring|pinky)_0\\d_[lr]|ball_[lr])$"));
+		int32 Dropped = 0;
+		for (int32 I = 0; I < Num; ++I)
+		{
+			if (!Hers.IsValidIndex(LeaderIndex[I]))
+				continue;
+			const FString Name = Ref.GetBoneName(I).ToString();
+			if (FRegexMatcher(Body, Name).FindNext())
+				continue;
+			const FTransform& H = Hers[LeaderIndex[I]];
+			const FQuat Raw = (H.GetRotation().Inverse() * Mine[I].GetRotation()).GetNormalized();
+			if (FVector::Dist(Mine[I].GetLocation(), H.GetLocation()) > 4.0 || Raw.AngularDistance(SnapToAxes(Raw)) > FMath::DegreesToRadians(25.0))
+			{
+				UE_LOG(LogTemp, Log, TEXT("MishiDress %s: a namesake only (%.1f cm, %.0f deg past the axes) - not hers"), *Name,
+					FVector::Dist(Mine[I].GetLocation(), H.GetLocation()), FMath::RadiansToDegrees(Raw.AngularDistance(SnapToAxes(Raw))));
+				LeaderIndex[I] = INDEX_NONE;
+				++Dropped;
+			}
+		}
+	}
 	BindTurn.SetNumUninitialized(Num);
 	for (int32 I = 0; I < Num; ++I)
 		BindTurn[I] = Hers.IsValidIndex(LeaderIndex[I])
@@ -125,6 +153,31 @@ void UMishiDress::Wear(USkeletalMesh* Mesh, USkeletalMeshComponent* InLeader)
 		const int32 Twist = S.Find(TEXT("twist"));
 		return Twist > 0 ? S.Left(Twist) : FString();
 	};
+	// A twist bone's limb by its name, anywhere in the skeleton: Biped hangs a twist bone under the bone ABOVE its limb - the
+	// calf's under the thigh, and a10 / a11 / a12's thigh twist under the SPINE, their upper arm's under the clavicle - so its
+	// limb is not always its parent or a sister of it.  Under the spine the thigh twist stood still while the leg moved: a10's
+	// boot tops are skinned to it and crumpled (12-06 "探秘者的腿有问题").
+	auto TwistLimb = [&Ref, this](const FString& BoneName) -> int32
+	{
+		FString S = BoneName;
+		S.RemoveFromStart(TEXT("Bip001-"));
+		const FString Low = S.ToLower();
+		if (!Low.Contains(TEXT("twist")))
+			return INDEX_NONE;
+		TCHAR Side = 0;
+		if (S.Len() > 2 && (S[0] == TEXT('L') || S[0] == TEXT('R')) && (S[1] == TEXT('-') || FChar::IsUpper(S[1])))
+			Side = S[0];                                             // "L-ForeTwist", "LThighTwist1"
+		else if (Low.Contains(TEXT("_l")))
+			Side = TEXT('L');                                        // "ThighTwist_LT", "ArmTwist_L"
+		else if (Low.Contains(TEXT("_r")))
+			Side = TEXT('R');
+		const TCHAR* Limb = Low.Contains(TEXT("thigh")) ? TEXT("Thigh") : Low.Contains(TEXT("calf")) ? TEXT("Calf")
+			: Low.Contains(TEXT("fore")) ? TEXT("Forearm") : Low.Contains(TEXT("arm")) ? TEXT("UpperArm") : nullptr;
+		if (!Side || !Limb)
+			return INDEX_NONE;
+		const int32 Found = Ref.FindBoneIndex(FName(*FString::Printf(TEXT("Bip001-%c-%s"), Side, Limb)));
+		return Found != INDEX_NONE && LeaderIndex[Found] != INDEX_NONE ? Found : INDEX_NONE;
+	};
 	Driver.SetNumUninitialized(Num);
 	Driver2.SetNumUninitialized(Num);
 	FromDriver.SetNumUninitialized(Num);
@@ -145,9 +198,11 @@ void UMishiDress::Wear(USkeletalMesh* Mesh, USkeletalMeshComponent* InLeader)
 			if (K != I && Ref.GetParentIndex(K) == P && LeaderIndex[K] != INDEX_NONE)
 				Kids.Add(K);
 		const FString Name = Ref.GetBoneName(I).ToString().ToLower(), MyStem = Stem(Ref.GetBoneName(I).ToString());
-		int32 Best = INDEX_NONE;
+		int32 Best = TwistLimb(Ref.GetBoneName(I).ToString());
 		const FString ParentPart = Part(Ref.GetBoneName(P).ToString());
-		if (Name.Contains(ParentPart) || (!MyStem.IsEmpty() && ParentPart.Contains(MyStem.Right(FMath::Min(MyStem.Len(), 3)))))
+		if (Best != INDEX_NONE)
+			;
+		else if (Name.Contains(ParentPart) || (!MyStem.IsEmpty() && ParentPart.Contains(MyStem.Right(FMath::Min(MyStem.Len(), 3)))))
 			Best = P;
 		for (int32 K : Kids)
 			if (Best == INDEX_NONE && Name.Contains(Part(Ref.GetBoneName(K).ToString())))
