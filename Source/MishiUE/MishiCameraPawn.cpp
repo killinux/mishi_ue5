@@ -18,9 +18,10 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 
-// How far the orbit's height goes past the game's three rigs (user 12-06: "能变成任意角度么"): below 0 and above 1 the orbit
-// goes on round a sphere of the end rig's size - down to 45 degrees under her at -1, up to nearly overhead at 2.
-static constexpr float YLowest = -1.f, YHighest = 2.f;
+// Past the game's three rigs the orbit goes on round a sphere of the end rig's size, with no end (user 12-06: "能变成任意角度么",
+// then "上下也要能360旋转，所有角度不要有限制"): over her head and on down her back, under the floor and up again.  Degrees
+// of elevation per unit of Y out there (a drag turns it about as fast as it turns the yaw).
+static constexpr double DegreesPerY = 60.0;
 
 AMishiCameraPawn::AMishiCameraPawn()
 {
@@ -156,7 +157,7 @@ void AMishiCameraPawn::SetCloseUp(int32 Which)
 void AMishiCameraPawn::SetView(float InYaw, float InY, float InZoom)
 {
 	Yaw = InYaw;
-	Y = FMath::Clamp(InY, YLowest, YHighest);
+	Y = InY;
 	Zoom = bLimits ? FMath::Clamp(InZoom, Rig.ZoomMin, ZoomMax()) : FMath::Max(InZoom, 0.01f);
 }
 
@@ -207,15 +208,15 @@ void AMishiCameraPawn::Keys(float DeltaSeconds, float InYaw, float InHeight, flo
 
 FVector2D AMishiCameraPawn::Orbit(float At) const
 {
-	// past the rigs: round a sphere of the end rig's size, its elevation on to 85 degrees above her (Y 2) or 45 under (Y -1)
+	// past the rigs: round a sphere of the end rig's size, the elevation on without end (a radius below 0: over the pole, the
+	// camera on her other side)
 	if (At > 1.f || At < 0.f)
 	{
 		const FVector2D End = At > 1.f ? Rig.Top : Rig.Bottom;          // (height, radius)
 		const double R = FMath::Max(End.Size(), 0.01);
 		const double E0 = FMath::Atan2(End.X, End.Y);
-		const double E1 = FMath::DegreesToRadians(At > 1.f ? 85.0 : -45.0);
-		const double T = At > 1.f ? FMath::Min(double(At) - 1.0, 1.0) : FMath::Min(-double(At), 1.0);
-		const double E = FMath::Lerp(E0, E1, T);
+		const double Past = At > 1.f ? double(At) - 1.0 : double(At);
+		const double E = E0 + FMath::DegreesToRadians(Past * DegreesPerY);
 		return FVector2D(R * FMath::Sin(E), R * FMath::Cos(E));
 	}
 	FVector2D A, B;
@@ -451,7 +452,10 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	AMishiCouple* C = Couple.Get();
 	if (!C)
 		return;
-	Y = FMath::Clamp(Y, YLowest, YHighest);
+	// (no end up or down: a whole turn of Y outside the rigs comes back to the same place, so it is kept within one)
+	const float Turn = float(360.0 / DegreesPerY);
+	if (Y > 1.f + Turn) Y -= Turn;
+	if (Y < -Turn) Y += Turn;
 	if (bLimits)
 	{
 		// (a close-up may go in to 10 cm from the bone it rides on)
@@ -490,7 +494,10 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	const FVector PosU = TargetU + OffsetU;
 	FVector Pos = C->UnityToWorld(PosU);
 	FVector Target = C->UnityToWorld(TargetU);
-	FVector Up = C->UnityDirToWorld(Anchor.Rot.RotateVector(FVector(0, 1, 0)));
+	// the picture's up: along the sphere, the way the elevation grows - the anchor's up wherever the camera is beside her, and
+	// on over the pole without the picture flipping round (the anchor's up would turn it over at once there)
+	const double Elev = FMath::Atan2(double(O.X), double(O.Y));
+	FVector Up = C->UnityDirToWorld(Rot.RotateVector(FVector(0, FMath::Cos(Elev), FMath::Sin(Elev))));
 	// a showcase: the orbit goes with her hips - a skill carries her metres across the stage - but not with her swaying on the spot
 	const USkeletalMeshComponent* Her = C->GetHer();
 	if (bFollow && !bClose && !bTargetOverride && !bPoseOverride && Her && Her->GetBoneIndex(FollowBone) != INDEX_NONE)
@@ -533,8 +540,10 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 		Target = PoseOverrideTarget;
 		Up = PoseOverrideUp;
 	}
-	else if (bAvoidWalls && !bGameCam)
+	else if (bAvoidWalls && !bGameCam && Y >= 0.f && Y <= 1.f)
 	{
+		// (past the game's rigs - over her head, under the floor - the camera goes where it is turned: a wall or the stage in
+		// the way does not pull it in; user 12-06: "所有角度不要有限制")
 		// In at once, out again gently.  At once means in this frame: with an ease on the way in, however short (it was 0.05 s),
 		// the lens sat INSIDE the thing for the frames the ease took - three black frames where an orbit round her met a post
 		// at the stage's edge.
