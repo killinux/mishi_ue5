@@ -158,7 +158,7 @@ void AMishiCameraPawn::SetView(float InYaw, float InY, float InZoom)
 {
 	Yaw = InYaw;
 	Y = InY;
-	Zoom = bLimits ? FMath::Clamp(InZoom, Rig.ZoomMin, ZoomMax()) : FMath::Max(InZoom, 0.01f);
+	Zoom = FMath::Max(InZoom, 0.0001f);
 }
 
 void AMishiCameraPawn::Turn(float DxPixels, float DyPixels)
@@ -461,8 +461,9 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	if (bLimits)
 	{
 		// (a close-up may go in to 10 cm from the bone it rides on)
-		Zoom = CloseUp > 0 ? FMath::Clamp(Zoom, 0.10f / FMath::Max(float(Orbit(Y).Size()), 0.01f), ZoomMax())
-			: FMath::Clamp(Zoom, Rig.ZoomMin, ZoomMax());
+		// no limit in or out (user 12-06: "放大不要有限制"): from 1 cm before the target (the near clip is 1 cm too) to 500 m
+		const float OrbitSize = FMath::Max(float(Orbit(Y).Size()), 0.01f);
+		Zoom = FMath::Clamp(Zoom, 0.01f / OrbitSize, 500.f / OrbitSize);
 		// (the pan is free - the game kept it inside a box round her; user 12-06 wants the view moved up and down as in Blender)
 	}
 	const FVector2D O = Orbit(Y);
