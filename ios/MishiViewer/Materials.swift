@@ -5,6 +5,9 @@ import SceneKit
 import UIKit
 
 enum Materials {
+    /// The skin's gloss on the map's own: dry, and with a film of sweat.
+    static let dryGloss: Float = 0.64, wetGloss: Float = 1.12
+
     static func all(_ model: Model) -> [String: SCNMaterial] {
         ["pc_a01_nk_body": skin(model, "pc_a01_nk_body", detail: 0.5),
          "pc_a_nk_face": skin(model, "pc_a_nk_face", detail: 0.4),
@@ -57,6 +60,7 @@ enum Materials {
         m.setValue(NSNumber(value: name.contains("face") ? 22.0 : 60.0), forKey: "detailTiling")
         m.setValue(NSValue(scnVector3: Stage.keyDirection), forKey: "keyDir")
         m.setValue(NSNumber(value: 0.055), forKey: "scatter")
+        m.setValue(NSNumber(value: Materials.dryGloss), forKey: "glossScale")
         m.shaderModifiers = [.surface: """
         #pragma arguments
         texture2d<float> detailTex;
@@ -64,13 +68,14 @@ enum Materials {
         float detailTiling;
         float3 keyDir;
         float scatter;
+        float glossScale;
         #pragma body
         constexpr sampler detailSampler(filter::linear, mip_filter::linear, address::repeat);
         // (the albedo's alpha is another mask, and the image comes premultiplied by it: undone)
         _surface.diffuse.rgb = _surface.diffuse.rgb / max(_surface.diffuse.a, 0.02);
         _surface.diffuse.a = 1.0;
         // gloss -> roughness (the game's smoothness 0.85 on the map)
-        float gloss = clamp(_surface.roughness * 0.64, 0.0, 1.0);
+        float gloss = clamp(_surface.roughness * glossScale, 0.0, 1.0);
         _surface.roughness = 1.0 - gloss;
         // the tiled pores: a second normal over the first, in the surface's own frame
         float3 dn = detailTex.sample(detailSampler, _surface.diffuseTexcoord * detailTiling).xyz * 2.0 - 1.0;

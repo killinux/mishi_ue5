@@ -109,6 +109,17 @@ final class Body {
         }
     }
 
+    /// The way her face looks now (world).
+    var facing: SIMD3<Float> {
+        guard let head else { return SIMD3(0, 0, 1) }
+        return simd_act(head.presentation.simdWorldOrientation * headBind.inverse, SIMD3<Float>(0, 0, 1))
+    }
+
+    /// Where a bone stands now (world), for the camera's framings.
+    func place(of bone: String) -> SIMD3<Float>? {
+        bones.first { $0.name == bone }?.presentation.simdWorldPosition
+    }
+
     var motions: [ModelFile.Motion] { model.file.parts.filter { $0.clip != nil && clipIndex[$0.clip!] != nil } }
 
     /// A part of the slice by its name; "" is the pose she was bound in.

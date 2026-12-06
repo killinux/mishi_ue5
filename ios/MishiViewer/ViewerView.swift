@@ -10,6 +10,12 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     @Published var paused = false
     @Published var turning = false
     @Published var eyesOn = true
+    @Published var look = 0
+    @Published var framing = 0
+    static let framings = ["全身", "上身", "脸"]
+    @Published var wet = false
+    @Published var slow = false
+    private var skins: [SCNMaterial] = []
     @Published var error: String?
     weak var view: SCNView?
 
@@ -17,11 +23,15 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
         super.init()
         do {
             let model = try Model()
-            let b = Body(model: model, materials: Materials.all(model))
+            let materials = Materials.all(model)
+            skins = materials.filter { $0.key.hasSuffix("_body") || $0.key.hasSuffix("_face") }.map { $0.value }
+            let b = Body(model: model, materials: materials)
             stage.turntable.addChildNode(b.root)
             body = b
             motions = b.motions.filter { $0.loop }.map { $0.name }
             if let asked = ProcessInfo.processInfo.environment["MISHI_MOTION"] { play(asked) }
+            if let l = ProcessInfo.processInfo.environment["MISHI_LOOK"].flatMap({ Int($0) }) { look = l; stage.setLook(l) }
+            if ProcessInfo.processInfo.environment["MISHI_WET"] != nil { toggleWet() }
         } catch {
             self.error = "\(error.localizedDescription)"
         }
@@ -30,6 +40,52 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     func play(_ name: String) {
         motion = name
         body?.play(name)
+    }
+
+    /// The next framing: the whole of her, her upper body, her face - from the side the camera is on now, aimed at where she
+    /// is now (a clip stands her elsewhere than the stance).
+    func nextFraming() {
+        framing = (framing + 1) % Viewer.framings.count
+        guard let body, let view, let cam = view.pointOfView else { return }
+        let hips = body.place(of: "Bip001 Pelvis") ?? SIMD3(0, 0.95, 0)
+        let head = body.place(of: "Bip001 Head") ?? SIMD3(0, 1.5, 0)
+        let chest = body.place(of: "Bip001 Spine2") ?? SIMD3(0, 1.25, 0)
+        let (target, distance): (SIMD3<Float>, Float) = [((hips + head) * 0.5 + SIMD3(0, -0.28, 0), 4.3), (chest + SIMD3(0, 0.02, 0), 1.75),
+                                                          (head + SIMD3(0, 0.06, 0.02), 0.72)][framing]
+        let old = view.defaultCameraController.target
+        var dir = cam.simdWorldPosition - SIMD3(old.x, old.y, old.z)
+        dir = simd_length(dir) > 0.01 ? simd_normalize(dir) : SIMD3(0, 0, 1)
+        // (her face from in front of it, wherever she has turned it - a little from above when she bows)
+        if framing == 2 {
+            dir = body.facing
+            // (not from under the floor when she looks down at it)
+            let low = (0.12 - target.y) / distance
+            if dir.y < low { dir = simd_normalize(SIMD3(dir.x, low, dir.z)) }
+        }
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.6
+        cam.simdWorldPosition = target + dir * distance
+        cam.simdLook(at: target)
+        SCNTransaction.commit()
+        view.defaultCameraController.target = SCNVector3(target.x, target.y, target.z)
+    }
+
+    func nextLook() {
+        look = (look + 1) % Stage.looks.count
+        stage.setLook(look)
+    }
+
+    func toggleWet() {
+        wet.toggle()
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.8
+        for m in skins { m.setValue(NSNumber(value: wet ? Materials.wetGloss : Materials.dryGloss), forKey: "glossScale") }
+        SCNTransaction.commit()
+    }
+
+    func toggleSlow() {
+        slow.toggle()
+        body?.speed = slow ? 0.35 : 1
     }
 
     func togglePause() {
@@ -42,6 +98,7 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
         view?.pointOfView = stage.cameraNode
         view?.defaultCameraController.target = stage.target
         stage.turntable.eulerAngles = SCNVector3Zero
+        framing = 0
     }
 
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
@@ -77,7 +134,12 @@ struct SceneView3D: UIViewRepresentable {
         c.inertiaEnabled = true
         c.minimumVerticalAngle = -89
         c.maximumVerticalAngle = 89
+        v.showsStatistics = ProcessInfo.processInfo.environment["MISHI_STATS"] != nil
         viewer.view = v
+        // (for the checks: MISHI_FRAMING = how many times the framing button is pressed, two seconds in)
+        if let n = ProcessInfo.processInfo.environment["MISHI_FRAMING"].flatMap({ Int($0) }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { for _ in 0 ..< n { viewer.nextFraming() } }
+        }
         return v
     }
 
@@ -104,13 +166,17 @@ struct ViewerView: View {
                             }
                         }.padding(.horizontal, 16)
                     }
-                    HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
                         chip(viewer.paused ? "继续" : "暂停", on: viewer.paused) { viewer.togglePause() }
                         chip("转台", on: viewer.turning) { viewer.turning.toggle() }
                         chip("注视", on: viewer.eyesOn) { viewer.eyesOn.toggle() }
+                        chip("镜头：" + Viewer.framings[viewer.framing], on: viewer.framing != 0) { viewer.nextFraming() }
+                        chip("灯光：" + Stage.looks[viewer.look].name, on: viewer.look != 0) { viewer.nextLook() }
+                        chip("出汗", on: viewer.wet) { viewer.toggleWet() }
+                        chip("慢放", on: viewer.slow) { viewer.toggleSlow() }
                         chip("复位", on: false) { viewer.reset() }
                         chip("隐藏面板", on: false) { panel = false }
-                    }
+                    }.padding(.horizontal, 16) }
                 }
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)

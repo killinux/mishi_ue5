@@ -13,7 +13,50 @@ final class Stage {
     let scene = SCNScene()
     let cameraNode = SCNNode()
     let turntable = SCNNode()
-    let key = SCNNode()
+    private var lamps: [SCNNode] = []
+    private let floorMaterial = SCNMaterial()
+
+    /// The looks: the lamps' strengths and colours (key, fill, two rims), the surround's strength, the room's colour.
+    struct Look {
+        let name: String
+        let lumens: [CGFloat]
+        let colors: [UIColor]
+        let surround: CGFloat
+        let room: UIColor
+        let exposure: CGFloat
+    }
+    static let looks: [Look] = [
+        Look(name: "影棚", lumens: [1400, 260, 950, 520],
+             colors: [UIColor(red: 1.0, green: 0.975, blue: 0.95, alpha: 1), UIColor(red: 0.80, green: 0.87, blue: 1.0, alpha: 1),
+                      UIColor(red: 1.0, green: 0.94, blue: 0.88, alpha: 1), UIColor(red: 0.86, green: 0.90, blue: 1.0, alpha: 1)],
+             surround: 0.62, room: UIColor(red: 0.030, green: 0.031, blue: 0.036, alpha: 1), exposure: -0.25),
+        Look(name: "明亮", lumens: [1100, 620, 500, 400],
+             colors: [.white, UIColor(red: 0.95, green: 0.97, blue: 1.0, alpha: 1), .white, .white],
+             surround: 1.25, room: UIColor(red: 0.42, green: 0.43, blue: 0.46, alpha: 1), exposure: -0.1),
+        Look(name: "暖光", lumens: [1500, 120, 1300, 300],
+             colors: [UIColor(red: 1.0, green: 0.82, blue: 0.62, alpha: 1), UIColor(red: 0.55, green: 0.62, blue: 0.95, alpha: 1),
+                      UIColor(red: 1.0, green: 0.66, blue: 0.40, alpha: 1), UIColor(red: 0.60, green: 0.66, blue: 1.0, alpha: 1)],
+             surround: 0.38, room: UIColor(red: 0.045, green: 0.030, blue: 0.026, alpha: 1), exposure: -0.2),
+        Look(name: "逆光", lumens: [260, 140, 2200, 1800],
+             colors: [UIColor(red: 0.85, green: 0.90, blue: 1.0, alpha: 1), UIColor(red: 0.80, green: 0.87, blue: 1.0, alpha: 1),
+                      UIColor(red: 1.0, green: 0.95, blue: 0.90, alpha: 1), UIColor(red: 0.90, green: 0.94, blue: 1.0, alpha: 1)],
+             surround: 0.28, room: UIColor(red: 0.012, green: 0.013, blue: 0.018, alpha: 1), exposure: -0.1),
+    ]
+
+    func setLook(_ index: Int) {
+        let look = Stage.looks[index % Stage.looks.count]
+        for (i, n) in lamps.enumerated() {
+            n.light?.intensity = look.lumens[i]
+            n.light?.color = look.colors[i]
+        }
+        scene.lightingEnvironment.intensity = look.surround
+        scene.background.contents = look.room
+        scene.fogColor = look.room
+        // (a lit room has a lit floor; a dark one the pool of light under her)
+        floorMaterial.diffuse.contents = look.surround > 1.0 ? UIColor(white: 0.5, alpha: 1) as Any : Stage.floorPool().cgImage as Any
+        cameraNode.camera?.exposureOffset = look.exposure
+    }
+
 
     init() {
         scene.background.contents = UIColor(red: 0.030, green: 0.031, blue: 0.036, alpha: 1)
@@ -29,7 +72,7 @@ final class Stage {
 
         // the floor: a wide disc of light that dies away into the dark of the room (no horizon line)
         let plane = SCNPlane(width: 40, height: 40)
-        let fm = SCNMaterial()
+        let fm = floorMaterial
         fm.lightingModel = .lambert          // (lit by the lamps only: the surround does not wash it grey)
         fm.diffuse.contents = Stage.floorPool().cgImage
         plane.materials = [fm]
@@ -63,10 +106,11 @@ final class Stage {
             scene.rootNode.addChildNode(n)
             return n
         }
-        _ = light(.directional, 1400, UIColor(red: 1.0, green: 0.975, blue: 0.95, alpha: 1), at: SCNVector3(2.4, 2.9, 2.4), shadows: true)
-        _ = light(.directional, 260, UIColor(red: 0.80, green: 0.87, blue: 1.0, alpha: 1), at: SCNVector3(-3.0, 1.2, 1.8))
-        _ = light(.directional, 950, UIColor(red: 1.0, green: 0.94, blue: 0.88, alpha: 1), at: SCNVector3(-2.2, 2.3, -2.8))
-        _ = light(.directional, 520, UIColor(red: 0.86, green: 0.90, blue: 1.0, alpha: 1), at: SCNVector3(2.6, 1.8, -2.6))
+        lamps = [light(.directional, 1400, .white, at: SCNVector3(2.4, 2.9, 2.4), shadows: true),
+                 light(.directional, 260, .white, at: SCNVector3(-3.0, 1.2, 1.8)),
+                 light(.directional, 950, .white, at: SCNVector3(-2.2, 2.3, -2.8)),
+                 light(.directional, 520, .white, at: SCNVector3(2.6, 1.8, -2.6))]
+        setLook(0)
 
         let cam = SCNCamera()
         cam.fieldOfView = 32

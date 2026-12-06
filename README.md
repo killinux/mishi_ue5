@@ -1230,6 +1230,51 @@ powershell -File Tools\wardrobe_import.ps1 [-Only "a02 g05"] [-Force] [-NoLevels
 - 菲欧娜其他服装（PCF_001 ~ 012、067 的 blend 都在）和其余技能特效（风刃、盾击火花、冲击波）。
 - 安装包 9.2 GB：衣柜服装的 4K 贴图可以降到 2K。
 
+## iOS 版（`ios/`，原生 SceneKit，不用 UE）
+
+12-07 用户："在当前mac mini上再改造成一个ios app"，然后离开 48 小时让我自己做完。Windows 已关机，只拷来了裸身伊娜丝
+（`eros04_10` 的 `pc_a01_nk`）的通用格式资源，所以第一版是：**一个角色的查看器**——可转可缩放的 3D 影棚，站姿和密室姿势 4 的四段循环动作。
+
+```bash
+# 1. 资源（不进 git：_transfer/ 和 ios/MishiViewer/Assets/ 都被忽略）
+python3 ios/tools/export_model.py _transfer/src/Import/eros04_10 _transfer/src/textures ios/MishiViewer/Assets
+# 2. 生成工程、编译、装进模拟器并截图（iPhone 18 Pro Max）
+cd ios && xcodegen generate && tools/run.sh /tmp/shot.png 8
+```
+
+**为什么不用 UE 打 iOS 包**：只有这台 Mac、只能跑模拟器，UE 对 iOS 模拟器支持弱，还要先装 60 GB 引擎；拷来的 `Content` 是 UE 专用格式，
+没有 UE 读不了（`_transfer/inase_core.tar`、`inase_hm.tar` 目前没用上）。原生 app 直接吃 Unity 导出的 FBX + PNG + 逐帧动作数据。
+
+**转换（`ios/tools/export_model.py`，纯 Python）**
+- Mac 上的 Blender 3.6 同样读不了 Unity 导出的 FBX（`KeyError`，蒙皮和材质都丢），所以用仓库自己的 `Tools/mishi_fbx.py` 解析：
+  顶点、法线、切线（副法线定手性）、UV、材质分组、蒙皮簇（每顶点取最大的 4 个权重）。
+- 空间用 FBX 自己的（右手、Y 朝上），换成米，正好是 SceneKit 的。动作是 Unity 的局部变换（左手），导出时沿 X 镜像：
+  位置 (x,y,z)→(−x,y,z)，四元数 (x,y,z,w)→(x,−y,−z,w)。逆绑定矩阵 = 簇的 TransformLink 求逆。
+- 一直保持 100 的矫正形态键 `E04_Shoulder_Right_001` 直接烘进网格；其余形态键没做。
+- 输出 `model.json` + `model.bin`（21 MB：2.9 万 + 1.26 万顶点、211 根骨骼、10 段动作）。
+
+**app（`ios/MishiViewer/*.swift`）**
+- `Body.swift`：每根骨骼一个节点，`SCNSkinner` 蒙皮；每帧把动作数据插值后写进骨骼。**站姿是造出来的**：绑定姿势（T 字）把手臂放下、
+  把高跟鞋脚型放平并整体下移 6 cm，加呼吸和重心轻晃；眨眼靠上眼睑骨骼（绕 Z 转 0.5 弧度）；眼球跟随镜头，只跟一半、最多 12°
+  （她的眼球半径 1.75 cm，按真人的 28° 转虹膜会滑出眼睑）。播放姿势时自动把她挪回地板中央（动作里她站在桌边）。
+- `Materials.swift`：皮肤 = Albedo + 法线 + MGAC（G 光泽、B 遮蔽）+ 平铺毛孔法线 + 主光明暗交界处的透红（手写的，灯不动）；
+  眼睛按游戏的合成算法（虹膜 / 巩膜 / 遮罩，见 `Tools/mishi_materials.py` 的 EYE_CODE，没做视差）加一层清漆；
+  头发两层：硬切的发芯写深度、投影，外面叠一层半透明发梢。
+- `Stage.swift`：四种灯光（影棚 / 明亮 / 暖光 / 逆光），地板只受灯照、用雾隐入黑暗，景深对焦在旋转中心。
+- 面板：站姿 / 姿势 1–4、暂停、转台、注视、镜头（全身 / 上身 / 脸）、灯光、出汗、慢放、复位、隐藏面板（双击画面切换）。
+  手势是 SceneKit 自带的：单指转、双指捏合缩放、双指平移。
+
+**踩过的坑**
+- 皮肤 Albedo 带 alpha（是另一张遮罩，不是透明度）：不关掉混合，身体是半透明的。
+- **数值贴图不能当图片交给着色器**：自定义采样的贴图（毛孔法线、眼睛遮罩）以图片传入会被当成 sRGB 颜色解码，平坦法线的 0.5 变成 0.21，
+  等于沿切线方向歪了一个固定角度；躯干和腿的 UV 岛朝向相反，于是大腿上出现一条明暗分界线。改用 `MTKTextureLoader`（SRGB 关）。
+- 设了 `focalLength` 会改掉视野，要再把 `fieldOfView` 设回来。
+- 检查用环境变量（`tools/run.sh out.png 秒 KEY=VALUE ...`）：`MISHI_CAM=x,y,z,tx,ty,tz,fov`、`MISHI_MOTION=p1`、`MISHI_LOOK=0..3`、
+  `MISHI_FRAMING=n`、`MISHI_WET`、`MISHI_NO_PANEL`、`MISHI_STATS`、`MISHI_SKIN=flat|nonormal|noao|norough`、`MISHI_FOOT`、`MISHI_BLINK`。
+
+**没做的 / 限制**：只有她一个裸身模型，没有衣服、场景、声音、特效、男性；姿势是密室里撑着桌子的动作，没有桌子；没有皮肤细节包（v0.2）；
+只在模拟器里跑过（60 fps），没上过真机，真机需要 Apple 开发者签名。要加别的角色，得等 Windows 开机再拷它的 FBX、PNG、动作数据。
+
 ## 打包成 exe
 
 11-29 用户："把这个游戏做成exe吧，做个类似ROE的选人的页面，选了人之后可以去密室，也可以展示战斗场面"。
