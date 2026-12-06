@@ -992,7 +992,10 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 			EKeys::Nine, EKeys::Zero};
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Phases) && I < C->Slice().Phases.Num(); ++I)
 			if (WasInputKeyJustPressed(Phases[I]))
+			{
+				C->bAuto = false;            // (picked by hand: it stays)
 				C->GoPhase(I);
+			}
 		if (WasInputKeyJustPressed(EKeys::SpaceBar)) C->bAuto = !C->bAuto;
 		if (WasInputKeyJustPressed(EKeys::V)) C->VoiceLanguage = (C->VoiceLanguage + 1) % 3;
 		if (WasInputKeyJustPressed(EKeys::M)) C->SetShowHim(!C->bShowHim);                                 // him: there / hidden

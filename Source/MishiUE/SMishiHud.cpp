@@ -81,7 +81,7 @@ void SMishiHud::Construct(const FArguments& InArgs)
 						return FText::FromString(C->Slice().Phases[I].Label);
 					return FText::Format(MISHI_TEXT("\u9636\u6BB5 {0}"), FText::AsNumber(I + 1));
 				}),
-				[this, I]() { if (AMishiCouple* C = Couple()) C->GoPhase(I); },
+				[this, I]() { if (AMishiCouple* C = Couple()) { C->bAuto = false; C->GoPhase(I); } },     // (picked by hand: it stays - the auto mode goes off)
 				[this, I]() { const AMishiCouple* C = Couple(); return C && C->CurrentPhase() == I; });
 		B->SetVisibility(TAttribute<EVisibility>::CreateLambda([this, I]()
 		{
