@@ -224,6 +224,7 @@ void AMishiPlayerController::StartShots(const FString& File)
 		if (O->TryGetNumberField(TEXT("seconds"), N)) S.Seconds = float(N);
 		if (O->TryGetNumberField(TEXT("yaw"), N)) S.YawOffset = float(N);
 		if (O->TryGetNumberField(TEXT("y"), N)) S.Y = float(N);
+		if (O->TryGetNumberField(TEXT("outfit"), N)) S.Outfit = int32(N);
 		if (O->TryGetNumberField(TEXT("zoom"), N)) S.ZoomScale = float(N);
 		if (O->TryGetNumberField(TEXT("fov"), N)) S.Fov = float(N);
 		O->TryGetStringField(TEXT("bone"), S.Bone);
@@ -446,6 +447,9 @@ void AMishiPlayerController::StepShots(float DeltaTime)
 			C->SetShowHim(!S.bHideHim);
 		if (C->GetHer() && C->GetHer()->IsVisible() == S.bHideHer)
 			C->GetHer()->SetVisibility(!S.bHideHer, true);
+		// (her outfit: the one asked for, or the one she wears put on again - the line above shows her own body)
+		if (C->NumOutfits() > 1 && !S.bHideHer)
+			C->SetOutfit(S.Outfit >= 0 ? S.Outfit : C->GetOutfit());
 		Cam->SetFovOverride(S.Fov);
 		bShotStart = true;
 		ShotY = S.Y < 0.f ? Cam->DefaultY() : S.Y;
@@ -1004,6 +1008,8 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::B)) C->bSkinState = !C->bSkinState;
 		if (WasInputKeyJustPressed(EKeys::G)) C->bSweat = !C->bSweat;                                      // with sweat / a dry skin
 		if (WasInputKeyJustPressed(EKeys::N)) C->SkinVersion = (C->SkinVersion + 2) % 3;        // 2 -> 1 -> 0 -> 2
+		if (WasInputKeyJustPressed(EKeys::C) && C->NumOutfits() > 1) C->SetOutfit((C->GetOutfit() + 1) % C->NumOutfits());   // the next outfit
+		if (WasInputKeyJustPressed(EKeys::U)) C->ToggleClothes();                                           // clothes off / on
 	}
 	if (WasInputKeyJustPressed(EKeys::H)) ToggleHud();
 	if (WasInputKeyJustPressed(EKeys::O)) SetSceneHidden(!bSceneHidden);       // only the people: the scene hidden, a studio behind

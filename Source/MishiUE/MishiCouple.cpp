@@ -26,6 +26,13 @@ AMishiCouple::AMishiCouple()
 	Her->SetupAttachment(Origin);
 	His = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("His"));
 	His->SetupAttachment(Origin);
+	Dress = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Dress"));
+	Dress->SetupAttachment(Her);
+	Dress->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Dress->BoundsScale = 6.f;
+	Dress->LightingChannels.bChannel0 = false;
+	Dress->LightingChannels.bChannel1 = true;
+	Dress->SetVisibility(false);
 	for (USkeletalMeshComponent* Body : {Her.Get(), His.Get()})
 	{
 		Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -257,6 +264,49 @@ FString AMishiCouple::CurrentPart() const
 FString AMishiCouple::CurrentLine() const
 {
 	return Data.Lines.IsValidIndex(LineIndex) ? Data.Lines[LineIndex].Zh : FString();
+}
+
+void AMishiCouple::SetOutfit(int32 Index)
+{
+	if (!Data.Outfits.IsValidIndex(Index))
+		return;
+	const FMishiOutfit& O = Data.Outfits[Index];
+	USkeletalMesh* Mesh = nullptr;
+	if (!O.Mesh.IsEmpty())
+	{
+		Mesh = LoadObject<USkeletalMesh>(nullptr, *O.Mesh);
+		if (!Mesh)
+		{
+			UE_LOG(LogMishi, Warning, TEXT("%s: outfit %s: no mesh %s"), *GetName(), *O.Label, *O.Mesh);
+			return;
+		}
+	}
+	OutfitIndex = Index;
+	if (!O.bNude)
+		DressedIndex = Index;
+	if (!Mesh)
+	{
+		// her own body again
+		Dress->SetLeaderPoseComponent(nullptr);
+		Dress->SetSkeletalMeshAsset(nullptr);
+		Dress->SetVisibility(false);
+		Her->SetVisibility(true);
+		return;
+	}
+	// the other body rides on hers: every bone of the same name where hers is (her clips, her bone cloth); hers stays animated
+	// (it is always ticked) but out of the picture
+	Dress->SetSkeletalMeshAsset(Mesh);
+	Dress->SetLeaderPoseComponent(Her);
+	Dress->SetVisibility(true);
+	Her->SetVisibility(false);
+}
+
+void AMishiCouple::ToggleClothes()
+{
+	const int32 Nude = NudeOutfit();
+	if (Nude < 0)
+		return;
+	SetOutfit(OutfitIndex == Nude ? DressedIndex : Nude);
 }
 
 void AMishiCouple::GoPhase(int32 Wanted)

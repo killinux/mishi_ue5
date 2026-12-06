@@ -170,6 +170,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Mishi")
 	TObjectPtr<USkeletalMeshComponent> His;
 
+	/** Another outfit of hers: its body follows hers bone by bone (leader pose) while hers is hidden. */
+	UPROPERTY(VisibleAnywhere, Category = "Mishi")
+	TObjectPtr<USkeletalMeshComponent> Dress;
+
 	UPROPERTY(VisibleAnywhere, Category = "Mishi")
 	TObjectPtr<UAudioComponent> Voice;
 
@@ -220,6 +224,14 @@ public:
 	float GetWet() const { return Wet; }
 	float GetFlush() const { return Flush; }
 	USkeletalMeshComponent* GetHer() const { return Her; }
+	/** Her outfits (the slice's "outfits"): put one on, the one she wears, how many, their names; the nude one (-1: none). */
+	void SetOutfit(int32 Index);
+	int32 GetOutfit() const { return OutfitIndex; }
+	int32 NumOutfits() const { return Data.Outfits.Num(); }
+	FString OutfitLabel(int32 Index) const { return Data.Outfits.IsValidIndex(Index) ? Data.Outfits[Index].Label : FString(); }
+	int32 NudeOutfit() const { return Data.Outfits.IndexOfByPredicate([](const FMishiOutfit& O) { return O.bNude; }); }
+	/** "隐藏衣服": the nude outfit on, or back to the one she wore before. */
+	void ToggleClothes();
 	USkeletalMeshComponent* GetHim() const { return His; }
 
 	/** A point / direction given in Unity's space relative to the couple's origin, in Unreal's world. */
@@ -272,6 +284,7 @@ private:
 	UAnimSequence* FindClip(const TArray<TObjectPtr<UAnimSequence>>& Clips, const FString& Name) const;
 	USoundBase* FindSound(const FString& File) const;
 	UMishiAnimInstance* Player(USkeletalMeshComponent* Body) const;
+	int32 OutfitIndex = 0, DressedIndex = 0;
 	void PlayVoice(const FString& PartName);
 	void ApplySfx(const FString& PartName);
 	void ResetAutoTimer();

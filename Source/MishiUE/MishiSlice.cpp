@@ -152,6 +152,18 @@ bool FMishiSlice::Parse(const FString& Json, FString& OutError)
 	Posture = Str(Root, TEXT("posture"));
 	Title = Str(Root, TEXT("title"));
 	Outfit = Str(Root, TEXT("outfit"));
+	Outfits.Reset();
+	const TArray<TSharedPtr<FJsonValue>>* OutfitList = nullptr;
+	if (Root->TryGetArrayField(TEXT("outfits"), OutfitList))
+		for (const TSharedPtr<FJsonValue>& V : *OutfitList)
+			if (V.IsValid() && V->Type == EJson::Object)
+			{
+				const FObj O = V->AsObject();
+				FMishiOutfit& E = Outfits.AddDefaulted_GetRef();
+				E.Label = Str(O, TEXT("label"));
+				E.Mesh = Str(O, TEXT("mesh"));
+				E.bNude = Bool(O, TEXT("nude"), false);
+			}
 	Scene = Str(Root, TEXT("scene"));
 	Room = Str(Root, TEXT("room"));
 	const FObj Female = Obj(Root, TEXT("female")), Male = Obj(Root, TEXT("male"));

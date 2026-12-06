@@ -97,6 +97,14 @@ struct FMishiLight
 	bool bBaked = false, bShadows = true;
 };
 
+// One of her outfits (slice "outfits"; user 12-06: "能选衣服，换衣服"): a whole body of hers - another slice's imported mesh, the
+// same skeleton - put on her moving one; an empty mesh is the slice's own.  Nude: the one "隐藏衣服" puts on.
+struct FMishiOutfit
+{
+	FString Label, Mesh;
+	bool bNude = false;
+};
+
 struct FMishiSlice
 {
 	FString Kind;                         // "eros" (a couple in a room, four phases) or "showcase" (one character, her actions)
@@ -113,6 +121,7 @@ struct FMishiSlice
 	TArray<FString> AuraParts, AuraNever;
 	FName AuraFollow;
 	FString Posture, Title, Outfit, Scene, Room;
+	TArray<FMishiOutfit> Outfits;         // the outfits she can be put in (empty: her own only)
 	FString FemaleRoot, MaleRoot;
 	FMishiUnityXform Anchor;              // the couple's origin in the room
 	FMishiUnityXform PostureAnchor;       // the posture prefab's Anchor (the camera rig hangs under it), relative to the couple

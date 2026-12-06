@@ -182,6 +182,31 @@ void SMishiHud::Construct(const FArguments& InArgs)
 			[this]() { if (AMishiCameraPawn* Cam = Owner.IsValid() ? Owner->GetCam() : nullptr) Cam->SetCloseUp((Cam->GetCloseUp() + 1) % 3); },
 			[this]() { const AMishiCameraPawn* Cam = Owner.IsValid() ? Owner->GetCam() : nullptr; return Cam && Cam->GetCloseUp() > 0; }, 100.f)
 	];
+	// her outfits (user 12-06: "加个隐藏衣服的功能", "能选衣服，换衣服"): the one she wears, round the slice's list (key C); the
+	// clothes off and on again (key U)
+	const TAttribute<EVisibility> HasOutfits = TAttribute<EVisibility>::CreateLambda([this]()
+		{ const AMishiCouple* C = Couple(); return C && C->IsReady() && C->NumOutfits() > 1 ? EVisibility::Visible : EVisibility::Collapsed; });
+	Bar->AddSlot().Padding(3.f)
+	[
+		SNew(SBox).Visibility(HasOutfits)
+		[
+			Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
+					return FText::FromString(FString(TEXT("\u670D\u88C5\uFF1A")) + (C ? C->OutfitLabel(C->GetOutfit()) : FString())); }),
+				[this]() { if (AMishiCouple* C = Couple()) C->SetOutfit((C->GetOutfit() + 1) % FMath::Max(C->NumOutfits(), 1)); },
+				[this]() { const AMishiCouple* C = Couple(); return C && C->GetOutfit() > 0; }, 150.f)
+		]
+	];
+	Bar->AddSlot().Padding(3.f)
+	[
+		SNew(SBox).Visibility(TAttribute<EVisibility>::CreateLambda([this]()
+			{ const AMishiCouple* C = Couple(); return C && C->IsReady() && C->NudeOutfit() >= 0 ? EVisibility::Visible : EVisibility::Collapsed; }))
+		[
+			Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
+					return C && C->GetOutfit() == C->NudeOutfit() ? MISHI_TEXT("\u8863\u670D\uFF1A\u9690\u85CF") : MISHI_TEXT("\u8863\u670D\uFF1A\u663E\u793A"); }),
+				[this]() { if (AMishiCouple* C = Couple()) C->ToggleClothes(); },
+				[this]() { const AMishiCouple* C = Couple(); return C && C->GetOutfit() == C->NudeOutfit(); }, 112.f)
+		]
+	];
 	Bar->AddSlot().Padding(3.f)
 	[
 		// "shi ye: N du" - the field of view (keys [ ]): the game's 25 degrees, then wider, round again
