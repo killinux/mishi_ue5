@@ -960,6 +960,8 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) Cam->ZoomBy(-1.f);
 		if (WasInputKeyJustPressed(EKeys::MiddleMouseButton) || WasInputKeyJustPressed(EKeys::Home)) Cam->ResetView();
 		if (WasInputKeyJustPressed(EKeys::F)) Cam->SetCloseUp((Cam->GetCloseUp() + 1) % 3);     // the face, the chest, the orbit
+		if (WasInputKeyJustPressed(EKeys::LeftBracket)) Cam->FovBy(-5.f);                       // the field of view: narrower / wider
+		if (WasInputKeyJustPressed(EKeys::RightBracket)) Cam->FovBy(5.f);
 		Cam->Keys(DeltaTime,
 			Axis(EKeys::Left, EKeys::A, EKeys::Right, EKeys::D),
 			Axis(EKeys::Down, EKeys::S, EKeys::Up, EKeys::W),

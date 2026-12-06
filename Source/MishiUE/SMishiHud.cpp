@@ -184,6 +184,14 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
+		// "shi ye: N du" - the field of view (keys [ ]): the game's 25 degrees, then wider, round again
+		Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCameraPawn* P = Owner.IsValid() ? Owner->GetCam() : nullptr;
+				return FText::FromString(FString::Printf(TEXT("\u89C6\u91CE\uFF1A%d\u00B0"), P ? FMath::RoundToInt(P->GetShownFov()) : 25)); }),
+			[this]() { if (AMishiCameraPawn* P = Owner.IsValid() ? Owner->GetCam() : nullptr) P->CycleFov(); },
+			[this]() { const AMishiCameraPawn* P = Owner.IsValid() ? Owner->GetCam() : nullptr; return P && P->GetShownFov() > 30.f; }, 96.f)
+	];
+	Bar->AddSlot().Padding(3.f)
+	[
 		// "zhi kan ren" - only the people: the stage / room hidden, a studio backdrop behind them (key O)
 		Button(MISHI_TEXT("只看人"),
 			[this]() { if (Owner.IsValid()) Owner->SetSceneHidden(!Owner->IsSceneHidden()); },

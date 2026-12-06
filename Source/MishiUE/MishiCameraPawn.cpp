@@ -18,6 +18,10 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 
+// How far the orbit's height goes past the game's three rigs (user 12-06: "能变成任意角度么"): below 0 and above 1 the orbit
+// goes on round a sphere of the end rig's size - down to 45 degrees under her at -1, up to nearly overhead at 2.
+static constexpr float YLowest = -1.f, YHighest = 2.f;
+
 AMishiCameraPawn::AMishiCameraPawn()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -152,7 +156,7 @@ void AMishiCameraPawn::SetCloseUp(int32 Which)
 void AMishiCameraPawn::SetView(float InYaw, float InY, float InZoom)
 {
 	Yaw = InYaw;
-	Y = FMath::Clamp(InY, 0.f, 1.f);
+	Y = FMath::Clamp(InY, YLowest, YHighest);
 	Zoom = bLimits ? FMath::Clamp(InZoom, Rig.ZoomMin, ZoomMax()) : FMath::Max(InZoom, 0.01f);
 }
 
@@ -175,6 +179,20 @@ void AMishiCameraPawn::Pan(float DxPixels, float DyPixels)
 	PanU -= RightU * (DxPixels * PanPerPixel) - UpU * (DyPixels * PanPerPixel);
 }
 
+void AMishiCameraPawn::CycleFov()
+{
+	// the game's 25 degrees, then wider steps, round again
+	static const float Steps[] = {25.f, 35.f, 45.f, 60.f, 75.f};
+	const float Now = GetShownFov();
+	for (const float S : Steps)
+		if (S > Now + 0.5f)
+		{
+			UserFov = S;
+			return;
+		}
+	UserFov = Steps[0];
+}
+
 void AMishiCameraPawn::ZoomBy(float Notches)
 {
 	Zoom -= Notches * ZoomPerNotch * Zoom;
@@ -189,6 +207,17 @@ void AMishiCameraPawn::Keys(float DeltaSeconds, float InYaw, float InHeight, flo
 
 FVector2D AMishiCameraPawn::Orbit(float At) const
 {
+	// past the rigs: round a sphere of the end rig's size, its elevation on to 85 degrees above her (Y 2) or 45 under (Y -1)
+	if (At > 1.f || At < 0.f)
+	{
+		const FVector2D End = At > 1.f ? Rig.Top : Rig.Bottom;          // (height, radius)
+		const double R = FMath::Max(End.Size(), 0.01);
+		const double E0 = FMath::Atan2(End.X, End.Y);
+		const double E1 = FMath::DegreesToRadians(At > 1.f ? 85.0 : -45.0);
+		const double T = At > 1.f ? FMath::Min(double(At) - 1.0, 1.0) : FMath::Min(-double(At), 1.0);
+		const double E = FMath::Lerp(E0, E1, T);
+		return FVector2D(R * FMath::Sin(E), R * FMath::Cos(E));
+	}
 	FVector2D A, B;
 	float T;
 	if (At < 0.5f) { A = Rig.Bottom; B = Rig.Middle; T = At * 2.f; }
@@ -422,7 +451,7 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	AMishiCouple* C = Couple.Get();
 	if (!C)
 		return;
-	Y = FMath::Clamp(Y, 0.f, 1.f);
+	Y = FMath::Clamp(Y, YLowest, YHighest);
 	if (bLimits)
 	{
 		// (a close-up may go in to 10 cm from the bone it rides on)
@@ -545,7 +574,7 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 			if (Size.Y > 1.0)
 			{
 				const double Aspect = Size.X / Size.Y;
-				const float VerticalFov = FovOverride > 0.f ? FovOverride : bGameCam ? GameCamFov : Rig.Fov;
+				const float VerticalFov = FovOverride > 0.f ? FovOverride : bGameCam ? GameCamFov : GetShownFov();
 				const double Half = FMath::DegreesToRadians(VerticalFov * 0.5);
 				Camera->SetFieldOfView(float(FMath::RadiansToDegrees(2.0 * FMath::Atan(FMath::Tan(Half) * Aspect))));
 				UpdateLens(DeltaSeconds, Pos, Look, VerticalFov, Aspect);

@@ -212,6 +212,14 @@ private:
 	void UpdateLens(float DeltaSeconds, const FVector& Pos, const FRotator& Look, float VerticalFov, double Aspect);
 
 	float ZoomMax() const { return FMath::Max(Rig.ZoomMax, Rig.Zoom * 3.f); }
+public:
+	/** The player's field of view, vertical degrees (user 12-06: "镜头的视野太窄了" - the game's own is 25, a long lens);
+	 *  0: the game's.  A skill's own camera keeps its own. */
+	float UserFov = 45.f;
+	void FovBy(float Degrees) { UserFov = FMath::Clamp(GetShownFov() + Degrees, 15.f, 90.f); }
+	void CycleFov();
+	float GetShownFov() const { return UserFov > 0.f ? UserFov : Rig.Fov; }
+private:
 	FVector2D Orbit(float At) const;
 	void UpdatePose(float DeltaSeconds = 0.f);
 };
