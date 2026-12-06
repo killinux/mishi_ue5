@@ -1,5 +1,6 @@
 // Her materials from the game's own maps (ripper_tpose's cache): skin (albedo, normal, MGAC: G gloss, B occlusion), hair,
 // eyes (the game's eye is composed in the eyeball's UV square: iris, sclera, mask), brows, teeth.
+import MetalKit
 import SceneKit
 import UIKit
 
@@ -12,6 +13,18 @@ enum Materials {
          "pc_a_nk_eyebrow": brows(model),
          "pc_a_nk_tears": hidden(),
          "pc_a_nk_hair": hair(model)]
+    }
+
+    /// A map of numbers, not colours (a normal, a mask), for a shader modifier's own sampler: as a Metal texture, linear.
+    /// (As an image SceneKit takes it for sRGB colour: a flat normal's 0.5 came out as 0.21, a tilt along the tangent - and where
+    /// two UV islands lie turned against each other, a line of light across her thighs.)
+    private static let loader = MTLCreateSystemDefaultDevice().map { MTKTextureLoader(device: $0) }
+
+    static func numbers(_ url: URL?) -> SCNMaterialProperty? {
+        guard let url, let loader, let tex = try? loader.newTexture(URL: url, options: [.SRGB: false, .generateMipmaps: true]) else { return nil }
+        let p = SCNMaterialProperty(contents: tex)
+        p.wrapS = .repeat; p.wrapT = .repeat; p.mipFilter = .linear
+        return p
     }
 
     private static func set(_ p: SCNMaterialProperty, _ url: URL?, components: SCNColorMask? = nil) {
@@ -35,9 +48,8 @@ enum Materials {
         set(m.ambientOcclusion, model.texture(name + "_rgbx_MGAC"), components: .blue)
         m.ambientOcclusion.intensity = 0.7
         m.metalness.contents = 0.0
-        if let d = model.texture("pc_common_detailskin_rgbx_Normal__nrm") {
-            let p = SCNMaterialProperty(contents: d)
-            p.wrapS = .repeat; p.wrapT = .repeat; p.mipFilter = .linear
+        m.blendMode = .replace          // (the albedo's alpha is no opacity: she is solid)
+        if let p = numbers(model.texture("pc_common_detailskin_rgbx_Normal__nrm")) {
             m.setValue(p, forKey: "detailTex")
         }
         m.setValue(NSNumber(value: detail), forKey: "detailAmount")
@@ -49,8 +61,11 @@ enum Materials {
         float detailTiling;
         #pragma body
         constexpr sampler detailSampler(filter::linear, mip_filter::linear, address::repeat);
+        // (the albedo's alpha is another mask, and the image comes premultiplied by it: undone)
+        _surface.diffuse.rgb = _surface.diffuse.rgb / max(_surface.diffuse.a, 0.02);
+        _surface.diffuse.a = 1.0;
         // gloss -> roughness (the game's smoothness 0.85 on the map)
-        float gloss = clamp(_surface.roughness * 0.85 * 1.12, 0.0, 1.0);
+        float gloss = clamp(_surface.roughness * 0.64, 0.0, 1.0);
         _surface.roughness = 1.0 - gloss;
         // the tiled pores: a second normal over the first, in the surface's own frame
         float3 dn = detailTex.sample(detailSampler, _surface.diffuseTexcoord * detailTiling).xyz * 2.0 - 1.0;
@@ -60,6 +75,15 @@ enum Materials {
         float rim = pow(1.0 - clamp(dot(n, _surface.view), 0.0, 1.0), 3.0);
         _surface.emission.rgb += _surface.diffuse.rgb * float3(0.66, 0.10, 0.06) * rim * 0.10;
         """]
+        // (for the checks: MISHI_SKIN = flat | nonormal | noao | nomod)
+        switch ProcessInfo.processInfo.environment["MISHI_SKIN"] ?? "" {
+        case "flat": m.lightingModel = .constant; m.shaderModifiers = nil
+        case "nonormal": m.normal.contents = nil
+        case "noao": m.ambientOcclusion.contents = nil
+        case "nomod": m.shaderModifiers = nil
+        case "norough": m.roughness.contents = 0.6; m.shaderModifiers = nil
+        default: break
+        }
         return m
     }
 
@@ -70,6 +94,7 @@ enum Materials {
         set(m.normal, model.texture("pc_common_tooth_rgbx_Normal__nrm"))
         m.roughness.contents = 0.25
         m.metalness.contents = 0.0
+        m.blendMode = .replace
         return m
     }
 
@@ -83,6 +108,7 @@ enum Materials {
         m.roughness.contents = 0.42
         m.metalness.contents = 0.0
         m.isDoubleSided = true
+        m.blendMode = .replace
         // the strands' cards: cut at the game's threshold
         m.shaderModifiers = [.surface: """
         #pragma body
@@ -122,7 +148,10 @@ enum Materials {
         m.metalness.contents = 0.0
         for (key, tex) in [("irisTex", "pc_a_nk_eye_iris_rgbx_Albedo"), ("scleraTex", "pc_common_eye_sclera_rgbx_Albedo"),
                            ("maskTex", "pc_common_eye_iris_rgbx_Mask"), ("occTex", "pc_common_eye_rgbx_Occlusion")] {
-            if let url = model.texture(tex) {
+            // (the iris and the sclera are colours; the mask and the occlusion are numbers)
+            if key == "maskTex" || key == "occTex" {
+                if let p = numbers(model.texture(tex)) { m.setValue(p, forKey: key) }
+            } else if let url = model.texture(tex) {
                 let p = SCNMaterialProperty(contents: url)
                 p.mipFilter = .linear
                 m.setValue(p, forKey: key)

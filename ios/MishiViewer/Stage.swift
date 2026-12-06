@@ -10,22 +10,29 @@ final class Stage {
     let key = SCNNode()
 
     init() {
-        scene.background.contents = Stage.backdrop()
+        scene.background.contents = UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1)
         scene.lightingEnvironment.contents = Stage.surround()
-        scene.lightingEnvironment.intensity = 1.1
+        scene.lightingEnvironment.intensity = 0.9
 
         scene.rootNode.addChildNode(turntable)
+        // the floor goes into the dark of the room: no horizon
+        scene.fogColor = UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1)
+        scene.fogStartDistance = 4.5
+        scene.fogEndDistance = 11
+        scene.fogDensityExponent = 1.5
 
-        let floor = SCNFloor()
-        floor.reflectivity = 0.06
-        floor.reflectionFalloffEnd = 2.5
+        // the floor: a wide disc of light that dies away into the dark of the room (no horizon line)
+        let plane = SCNPlane(width: 40, height: 40)
         let fm = SCNMaterial()
         fm.lightingModel = .physicallyBased
-        fm.diffuse.contents = UIColor(white: 0.10, alpha: 1)
-        fm.roughness.contents = 0.55
+        fm.diffuse.contents = UIColor(white: 0.055, alpha: 1)
+        fm.roughness.contents = 0.5
         fm.metalness.contents = 0.0
-        floor.materials = [fm]
-        scene.rootNode.addChildNode(SCNNode(geometry: floor))
+        plane.materials = [fm]
+        let floorNode = SCNNode(geometry: plane)
+        floorNode.eulerAngles.x = -.pi / 2
+        floorNode.castsShadow = false
+        scene.rootNode.addChildNode(floorNode)
 
         func light(_ type: SCNLight.LightType, _ lumens: CGFloat, _ color: UIColor, at: SCNVector3, shadows: Bool = false) -> SCNNode {
             let n = SCNNode()
@@ -52,7 +59,7 @@ final class Stage {
             scene.rootNode.addChildNode(n)
             return n
         }
-        let k = light(.directional, 1500, UIColor(red: 1.0, green: 0.96, blue: 0.92, alpha: 1), at: SCNVector3(1.6, 3.0, 2.6), shadows: true)
+        let k = light(.directional, 1150, UIColor(red: 1.0, green: 0.96, blue: 0.92, alpha: 1), at: SCNVector3(1.6, 3.0, 2.6), shadows: true)
         key.addChildNode(SCNNode())
         _ = k
         _ = light(.directional, 380, UIColor(red: 0.82, green: 0.88, blue: 1.0, alpha: 1), at: SCNVector3(-2.8, 1.4, 1.5))
@@ -78,9 +85,37 @@ final class Stage {
         scene.rootNode.addChildNode(cameraNode)
     }
 
+    var target = SCNVector3(0, 0.92, 0)
+
     func resetCamera() {
+        // (for the checks: MISHI_CAM = "x,y,z,tx,ty,tz[,fov]")
+        if let s = ProcessInfo.processInfo.environment["MISHI_CAM"] {
+            let v = s.split(separator: ",").compactMap { Float($0) }
+            if v.count >= 6 {
+                cameraNode.position = SCNVector3(v[0], v[1], v[2])
+                target = SCNVector3(v[3], v[4], v[5])
+                cameraNode.look(at: target)
+                if v.count > 6 { cameraNode.camera?.fieldOfView = CGFloat(v[6]) }
+                return
+            }
+        }
         cameraNode.position = SCNVector3(0.0, 1.05, 3.9)
-        cameraNode.look(at: SCNVector3(0, 0.92, 0))
+        cameraNode.look(at: target)
+    }
+
+    /// The floor's colour: lit under her, gone at ten metres.
+    static func floorPool() -> UIImage {
+        let size = CGSize(width: 1024, height: 1024)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let c = ctx.cgContext
+            UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1).setFill()
+            c.fill(CGRect(origin: .zero, size: size))
+            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0.16, alpha: 1).cgColor, UIColor(white: 0.07, alpha: 1).cgColor,
+                               UIColor(red: 0.022, green: 0.023, blue: 0.028, alpha: 1).cgColor] as CFArray, locations: [0, 0.45, 1])!
+            c.drawRadialGradient(g, startCenter: CGPoint(x: 512, y: 512), startRadius: 0, endCenter: CGPoint(x: 512, y: 512), endRadius: 250, options: [])
+        }
     }
 
     /// The far wall: a dark, cool gradient with a lighter pool behind her.

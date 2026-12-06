@@ -39,7 +39,7 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     func reset() {
         stage.resetCamera()
         view?.pointOfView = stage.cameraNode
-        view?.defaultCameraController.target = SCNVector3(0, 0.92, 0)
+        view?.defaultCameraController.target = stage.target
         stage.turntable.eulerAngles = SCNVector3Zero
     }
 
@@ -65,7 +65,7 @@ struct SceneView3D: UIViewRepresentable {
         v.allowsCameraControl = true
         let c = v.defaultCameraController
         c.interactionMode = .orbitTurntable
-        c.target = SCNVector3(0, 0.92, 0)
+        c.target = viewer.stage.target
         c.inertiaEnabled = true
         c.minimumVerticalAngle = -89
         c.maximumVerticalAngle = 89
