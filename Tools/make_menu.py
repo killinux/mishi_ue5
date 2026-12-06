@@ -49,8 +49,10 @@ def slices():
             continue
         with open(path, encoding="utf-8") as f:
             s = json.load(f)
-        if s.get("kind") == "stage":
-            continue                # a stage alone (stage_<id>): the battle scenes switch to it, it is nobody's entry
+        if s.get("kind") in ("stage", "wardrobe"):
+            continue                # a stage alone (stage_<id>): the battle scenes switch to it, it is nobody's entry;
+                                    # a wardrobe outfit (Tools/make_wardrobe.py) is a body to put on, no scene
+        outfits = len(s.get("outfits") or [])
         kind = "showcase" if s.get("kind") == "showcase" else "eros"
         who = (s.get("female") or {})
         cid = who.get("character") or (re.match(r"pc_([a-z]\d+)", who.get("root") or "") or [None, None])[1]
@@ -59,7 +61,7 @@ def slices():
             continue
         # ROE's characters by the letter of their models (a08, g05 ...); one from another game by her own name
         out.append({"slice": name, "kind": kind, "letter": cid[0] if re.match(r"^[a-m]\d", cid) else cid,
-                    "title": s.get("title") or name})
+                    "title": s.get("title") or name, "outfits": outfits})
     return out
 
 
@@ -121,7 +123,8 @@ def main():
 
     for e in sorted(entries, key=lambda x: (ORDER.find(x["letter"]) if x["letter"] in ORDER else 99, x["kind"] != "showcase", x["slice"])):
         d = shoot(e, reshoot)
-        c = chars.setdefault(e["letter"], {"name": NAMES.get(e["letter"], e["letter"]), "image": -1, "battles": [], "rooms": []})
+        c = chars.setdefault(e["letter"], {"name": NAMES.get(e["letter"], e["letter"]), "image": -1, "outfits": 0, "battles": [], "rooms": []})
+        c["outfits"] = max(c["outfits"], e["outfits"])          # (the card says how many she can be put in)
         item = {"label": label(e), "map": "/Game/Mishi/Maps/" + e["slice"], "slice": e["slice"]}
         if e["kind"] == "showcase":
             body, face = os.path.join(d, "menu_body.png"), os.path.join(d, "menu_face.png")

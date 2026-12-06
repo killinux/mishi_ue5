@@ -1,6 +1,8 @@
 """Fiona (Vindictus: Defying Fate) PCF_005 -> a Mishi showcase body (Blender 3.6, headless).
 
     blender -b PCF_005.blend --python fiona_build.py -- <out slice dir> <psa dir>
+    blender -b Fiona_BaseBody.blend --python fiona_build.py -- <out dir> - --body     her body alone, for "hide the clothes"
+                                                                                      (Tools/make_fiona_nude.py; 12-06)
 
 Writes <out>/female.fbx (mesh + armature, no motion), <out>/anims/<clip>.fbx (armature + one take each), <out>/textures/*.png
 and <out>/fiona_materials.json (per slot: base / normal / mga maps, clip).  The camera code knows her by 3ds Max Biped names,
@@ -13,8 +15,11 @@ import addon_utils
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 OUT, PSA_DIR = argv[0], argv[1]
+# her body alone (the base body under her outfits): no weapons, no motion - her own clips move it (UMishiDress)
+BODY = "--body" in argv
 TEX = os.path.join(OUT, "textures")
-os.makedirs(os.path.join(OUT, "anims"), exist_ok=True)
+if not BODY:
+    os.makedirs(os.path.join(OUT, "anims"), exist_ok=True)
 os.makedirs(TEX, exist_ok=True)
 
 addon_utils.enable("io_scene_psk_psa", default_set=False)
@@ -48,10 +53,111 @@ RENAME_MATS = {   # neutral slot names (the importer picks special masters by wo
     "MI_PCF_Hand01": "fiona_hand", "PCF_005_Head": "fiona_005_head", "PCF_005_Onepiece2": "fiona_005_onepiece2",
     "PCF_005_Onepiece": "fiona_005_onepiece", "MI_PCF_Upper01": "fiona_upper",
     "MI_LongSword_001": "fiona_sword", "MI_Shield_001": "fiona_shield",
+    "MI_pc_female_body05": "fiona_body", "MI_pc_female_handfoot05": "fiona_handfoot",      # (the base body's skin)
 }
 
-arm = bpy.data.objects["PCF_005_rig"]
+arm = next(o for o in bpy.data.objects if o.type == "ARMATURE") if BODY else bpy.data.objects["PCF_005_rig"]
 meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+if BODY:
+    # the base body wears a white vest and shorts ("inner"): a shell of its own over the skin (no vertex shared) - off
+    import bmesh
+    for ob in meshes:
+        idx = [i for i, s in enumerate(ob.material_slots) if s.material and s.material.name == "inner"]
+        if not idx:
+            continue
+        bm = bmesh.new(); bm.from_mesh(ob.data)
+        gone = [f for f in bm.faces if f.material_index in idx]
+        bmesh.ops.delete(bm, geom=gone, context="FACES_ONLY")
+        loose = [v for v in bm.verts if not v.link_faces]
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+        bm.to_mesh(ob.data); bm.free()
+        print("BODY inner off", ob.name, len(gone), "faces")
+    # The base body (the game's old SM_pc_fiona_basebody) is skinned to a Biped skeleton of its own (Bip001_L_Forearm ...),
+    # bound in ANOTHER POSE than the skeleton her clips move (12-06, the log of UMishiDress: forearm joint 5.7 cm and 37
+    # degrees off, hand 20 cm, hip joints 6.9 cm).  So:
+    #  - the limbs' main bones take her bones' NAMES (a bone of that name already in the rig - it has her upper arms from
+    #    the face's skeleton - is moved out of the way) and hang under her bones; UMishiDress gives them her bones' turns
+    #    and their own lengths (its FK class: a bind more than 4 cm from hers), so the body bends at its own joints;
+    #  - the trunk's bones give their weights to her bones (bound alike there);
+    #  - every helper gives its weights to what its nearest mapped Biped ancestor became - by the hierarchy, not by its
+    #    name (bow_02 hangs under the spine: by name it had gone to the forearm) - and one at a joint half to each side.
+    TRUNK = {"Pelvis": "pelvis", "Spine": "spine_02", "Spine1": "spine_03", "Spine2": "spine_04", "Spine3": "spine_05",
+             "Neck": "neck_01", "Head": "head"}
+    LIMB = [("UpperArm", "upperarm"), ("Forearm", "lowerarm"), ("Hand", "hand"), ("Thigh", "thigh"), ("Calf", "calf"),
+            ("Foot", "foot"), ("Toe0", "ball")]
+    FINGERS = {"0": "thumb", "1": "index", "2": "middle", "3": "ring", "4": "pinky"}
+    JOINT = ("elbow", "knee", "hip_1", "hip_2")           # half to the bone above
+    target = {"Bip001_" + k: v for k, v in TRUNK.items()}
+    rename = {}
+    for side in ("L", "R"):
+        s = side.lower()
+        target["Bip001_%s_Clavicle" % side] = "clavicle_" + s
+        target["Bip001_%s_bust_2" % side] = "breast_physics_02_" + s
+        for k, v in LIMB:
+            rename["Bip001_%s_%s" % (side, k)] = "%s_%s" % (v, s)
+        for n, f in FINGERS.items():
+            for j, suf in enumerate(("", "1", "2")):
+                rename["Bip001_%s_Finger%s%s" % (side, n, suf)] = "%s_%02d_%s" % (f, j + 1, s)
+    target.update(rename)
+    biped_parent = {bn.name: (bn.parent.name if bn.parent else None) for bn in arm.data.bones}
+
+    def mapped(name):
+        """What the nearest mapped ancestor (or the bone itself) became."""
+        while name and name not in target:
+            name = biped_parent.get(name)
+        return target.get(name) if name else None
+
+    def give(ob, src, shares):
+        g = ob.vertex_groups.get(src)
+        if g is None:
+            return
+        dst = [(ob.vertex_groups.get(n) or ob.vertex_groups.new(name=n), w) for n, w in shares]
+        for v in ob.data.vertices:
+            for e in v.groups:
+                if e.group == g.index and e.weight > 0.0:
+                    for d, w in dst:
+                        d.add([v.index], e.weight * w, "ADD")
+        ob.vertex_groups.remove(g)
+
+    # the helpers and the trunk first (while the Biped names stand)
+    given = 0
+    for bn in list(arm.data.bones):
+        name = bn.name
+        if not name.startswith("Bip001") or name in rename:
+            continue
+        to = mapped(name)
+        if to is None or not any(ob.vertex_groups.get(name) for ob in meshes):
+            continue
+        shares = [(to, 1.0)]
+        if name.endswith(JOINT):
+            above = mapped(biped_parent.get(next(k for k, v in target.items() if v == to and k in rename), "")) if to in rename.values() else None
+            if name.endswith("knee"):
+                above = to.replace("thigh", "calf")          # (the knee hangs under the thigh: its other half is the calf's)
+            if above and above != to:
+                shares = [(to, 0.5), (above, 0.5)]
+        for ob in meshes:
+            give(ob, name, shares)
+        given += 1
+    # the limbs: her names
+    moved_out = 0
+    for src, dst in rename.items():
+        if arm.data.bones.get(src) is None:
+            continue
+        old = arm.data.bones.get(dst)
+        if old is not None:
+            old.name = dst + "_face"
+            moved_out += 1
+        arm.data.bones[src].name = dst
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    for s in ("l", "r"):
+        for child, parent in (("upperarm_" + s, "clavicle_" + s), ("thigh_" + s, "pelvis")):
+            if eb.get(child) and eb.get(parent):
+                eb[child].use_connect = False
+                eb[child].parent = eb[parent]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    print("BODY biped -> hers: %d limb bones renamed (%d of hers moved out of the way), %d helpers' weights given" % (len(rename), moved_out, given))
 
 # ------------------------------------------------------------------ her sword and shield (user 12-05: "把武器也加上吧")
 # The game's own (Fiona/Weapon: SK_Longsword01, SK_Shield01 - UE Viewer .psk + textures, in <psa dir>/../fiona_weapons).
@@ -76,7 +182,7 @@ def srgb_png(path, name):
     return im
 
 
-for wname, (sub, sock, mi, tex) in WEAPONS.items():
+for wname, (sub, sock, mi, tex) in ({} if BODY else WEAPONS).items():
     psk = os.path.join(WDIR, sub, wname + ".psk")
     if not os.path.isfile(psk):
         print("WARN no weapon", psk); continue
@@ -119,6 +225,8 @@ print("UNITS", sc.unit_settings.system, sc.unit_settings.scale_length)
 
 # ------------------------------------------------------------------ the motion
 bpy.context.view_layer.objects.active = arm
+if BODY:
+    CLIPS = {}
 for name in CLIPS.values():
     path = next(iter(glob.glob(os.path.join(PSA_DIR, "**", name + ".psa"), recursive=True)), None)
     if not path:
@@ -151,15 +259,16 @@ for clip, name in CLIPS.items():
             dropped += 1
     print("CLEAN", clip, "dropped", dropped, "kept", len(act.fcurves))
 # her last frame of falling, held: the "rip" part loops it
-die = bpy.data.actions["die"]
-rip = die.copy(); rip.name = "rip"; rip.use_fake_user = True
-end = max(int(k.co[0]) for fc in die.fcurves for k in fc.keyframe_points)
-for fc in rip.fcurves:
-    v = fc.evaluate(end)
-    while len(fc.keyframe_points) > 0:
-        fc.keyframe_points.remove(fc.keyframe_points[0])
-    fc.keyframe_points.insert(0, v); fc.keyframe_points.insert(20, v)
-CLIPS["rip"] = "rip"
+if not BODY:
+    die = bpy.data.actions["die"]
+    rip = die.copy(); rip.name = "rip"; rip.use_fake_user = True
+    end = max(int(k.co[0]) for fc in die.fcurves for k in fc.keyframe_points)
+    for fc in rip.fcurves:
+        v = fc.evaluate(end)
+        while len(fc.keyframe_points) > 0:
+            fc.keyframe_points.remove(fc.keyframe_points[0])
+        fc.keyframe_points.insert(0, v); fc.keyframe_points.insert(20, v)
+    CLIPS["rip"] = "rip"
 
 # ------------------------------------------------------------------ bone names (the curves follow by hand: unassigned actions are not fixed by Blender)
 for old, new in BONES.items():
@@ -348,6 +457,7 @@ for clip in CLIPS:
                              bake_anim_use_all_actions=False, bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True,
                              bake_anim_simplify_factor=0.0, **common)
     print("FBX", clip, lengths[clip], "s")
-with open(os.path.join(OUT, "anims", "lengths.json"), "w") as f:
-    json.dump(lengths, f, indent=1)
+if not BODY:
+    with open(os.path.join(OUT, "anims", "lengths.json"), "w") as f:
+        json.dump(lengths, f, indent=1)
 print("DONE")

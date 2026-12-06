@@ -11,6 +11,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -76,6 +77,8 @@ void SMishiMenu::Construct(const FArguments& InArgs)
 					double D = -1.0;
 					if (O->TryGetNumberField(TEXT("image"), D))
 						C.Image = int32(D);
+					if (O->TryGetNumberField(TEXT("outfits"), D))
+						C.Outfits = int32(D);
 					auto Read = [](const TSharedPtr<FJsonObject>& Obj, const TCHAR* Key, TArray<FEntry>& Out)
 					{
 						const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
@@ -206,12 +209,26 @@ bool SMishiMenu::Back()
 
 TSharedRef<SWidget> SMishiMenu::ListPage()
 {
-	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	for (int32 I = 0; I < Chars.Num(); ++I)
+	// The cards in rows, each row centred (user 12-06: "人物现在比较多了，菜单也看下，怎么排列一下" - five cards of 360 in one row
+	// ran off both sides of the 1920 page): smaller as there are more of them, a new row past what one holds, the rows scrolled
+	// when they do not fit.
+	const int32 N = Chars.Num();
+	const float W = N <= 4 ? 360.f : N <= 5 ? 300.f : 260.f, H = W * 4.f / 3.f;
+	const int32 Cols = FMath::Clamp(int32(1800.f / (W + 36.f)), 1, FMath::Max(N, 1));
+	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	TSharedPtr<SHorizontalBox> Row;
+	for (int32 I = 0; I < N; ++I)
 	{
+		if (I % Cols == 0)
+		{
+			Row = SNew(SHorizontalBox);
+			Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 0.f, 0.f, 28.f))[Row.ToSharedRef()];
+		}
 		const FChar& C = Chars[I];
-		// "zhan dou N \u00B7 mi shi N"
-		const FText Count = FText::Format(MISHI_TEXT("\u6218\u6597 {0} \u00B7 \u5BC6\u5BA4 {1}"), FText::AsNumber(C.Battles.Num()), FText::AsNumber(C.Rooms.Num()));
+		// "zhan dou N \u00B7 mi shi N" (\u00B7 "fu zhuang N")
+		FText Count = FText::Format(MISHI_TEXT("\u6218\u6597 {0} \u00B7 \u5BC6\u5BA4 {1}"), FText::AsNumber(C.Battles.Num()), FText::AsNumber(C.Rooms.Num()));
+		if (C.Outfits > 1)
+			Count = FText::Format(MISHI_TEXT("{0} \u00B7 \u670D\u88C5 {1}"), Count, FText::AsNumber(C.Outfits));
 		Row->AddSlot()
 		.AutoWidth()
 		.Padding(FMargin(18.f, 0.f))
@@ -227,7 +244,7 @@ TSharedRef<SWidget> SMishiMenu::ListPage()
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(SBox).WidthOverride(360.f).HeightOverride(480.f)
+					SNew(SBox).WidthOverride(W).HeightOverride(H)
 					[
 						SNew(SImage).Image(Brush(C.Image))
 					]
@@ -248,9 +265,13 @@ TSharedRef<SWidget> SMishiMenu::ListPage()
 		.FillHeight(1.f)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
-		.Padding(FMargin(0.f, 90.f, 0.f, 0.f))
+		.Padding(FMargin(0.f, 150.f, 0.f, 0.f))
 		[
-			Row
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				Rows
+			]
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()

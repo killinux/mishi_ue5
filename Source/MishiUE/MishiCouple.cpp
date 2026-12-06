@@ -302,7 +302,17 @@ void AMishiCouple::ToggleClothes()
 	const int32 Nude = NudeOutfit();
 	if (Nude < 0)
 		return;
-	SetOutfit(OutfitIndex == Nude ? DressedIndex : Nude);
+	if (OutfitIndex != Nude)
+	{
+		SetOutfit(Nude);
+		return;
+	}
+	// dressed again: in what she wore before - or, where her own body is the nude one (a room), in the first outfit
+	int32 Back = DressedIndex;
+	if (Back == Nude || !Data.Outfits.IsValidIndex(Back))
+		Back = Data.Outfits.IndexOfByPredicate([](const FMishiOutfit& O) { return !O.bNude; });
+	if (Back >= 0)
+		SetOutfit(Back);
 }
 
 void AMishiCouple::GoPhase(int32 Wanted)

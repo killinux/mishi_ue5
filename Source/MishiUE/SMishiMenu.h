@@ -39,6 +39,7 @@ private:
 	{
 		FString Name;
 		int32 Image = INDEX_NONE;
+		int32 Outfits = 0;               // how many outfits she can be put in (menu.json "outfits")
 		TArray<FEntry> Battles;
 		TArray<FEntry> Rooms;
 	};

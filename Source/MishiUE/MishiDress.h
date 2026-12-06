@@ -27,9 +27,10 @@ private:
 	TWeakObjectPtr<USkeletalMeshComponent> Leader;
 	TArray<int32> LeaderIndex;            // per bone of this body: the leader's bone of the same name (INDEX_NONE: none)
 	TArray<FTransform> Component;         // this body's pose, component space (scratch)
-	// per bone of this body: how far its bind pose is turned from hers (only logged: see Follow)
+	// per bone of this body: its bone axes against hers (SnapToAxes: traded axes only, never a pose's few degrees)
 	TArray<FQuat> BindTurn;
 	// per bone she has not: the bone of this body it goes with (INDEX_NONE: none, the root) and where it is from that one
 	TArray<int32> Driver, Driver2;         // (Driver2: a helper at a joint goes halfway between the two)
 	TArray<FTransform> FromDriver, FromDriver2;
+	TArray<bool> bFk;                     // per bone of hers: her turn, its own length under its parent (see Wear)
 };

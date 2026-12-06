@@ -1135,6 +1135,72 @@ powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
 - 已知：武器是战斗服网格的一部分（a06 的琴），换成别的服装后武器就没了；别的服装里本切片没有的骨骼（比如别人的裙摆）
   只摆在绑定姿势，不会摆动；表情的 morph 不跟过去。
 
+## 衣柜：四位女主的全部服装
+
+12-06 用户："把互动场景里伊娜丝的其他衣服也加上"、"其他角色的都加上"。菜单里有的四位（伊娜丝 a、露妃 g、琳恩 j、天乃宫妃 m）
+每套服装都做成一个"衣柜切片" `Import/wardrobe_<id>`（kind `wardrobe`：只有身体，没有动作和关卡），她所有场景（战斗展示、密室）的
+"服装"按钮都能换上。编号战斗服的中文名来自游戏的 BattleSuitName（`Tools/make_wardrobe.py` 的 `SUITS`），时装按 blend 名翻译（`COSTUMES`）。
+
+```powershell
+# 0. 材质缓存（没有的角色先补：ripper_tpose）
+cd E:\code\othercode\ripper_tpose; py -3 scripts\riseoferos\hq_material_data.py j02 --out E:\game_export\RiseOfEros\_meta\_hq_materials --all
+# 1. Blender 导出：<game_export>/<Name>/blend/pc_<id>_hd/*.blend -> Import\wardrobe_<id>\female.fbx（+ materials.json / textures）
+py -3 Tools\make_wardrobe.py export [--force] [id ...]
+# 2. UE 导入（一次编辑器会话；-Force 重导网格），再写各场景的 outfits 列表并重做它们的关卡
+powershell -File Tools\wardrobe_import.ps1 [-Only "a02 g05"] [-Force] [-NoLevels]
+```
+
+导出（`Tools/wardrobe_export.py`）踩过的坑：
+- blend 里骨架挂在一个转了 90° 的空物体下（Unity 的 Y 朝上），单位是米：先脱离父物体、把变换烘进数据，再放大 100 倍。
+  只靠 FBX 的单位换算，进 UE 的身体只有 1.6 cm 高。
+- Blender 的骨骼 Y 轴沿骨头，Unity/Max 导出的是 X 轴：`UMishiDress` 把两套绑定朝向之差**吸附到最近的 90° 轴向排列**
+  （`SnapToAxes`），只换轴，不补姿势差（补姿势差会让手肘变尖，见上一节）。
+- 材质槽名用游戏材质名（去掉 `HQ_`；头部的 eye/brow/lash/eye_overlay 换成 `pc_<字母>_nk_*`），导入器从游戏数据做材质。
+  时装零件（`Rouffe_BrideBra_obj001@bride`，导入器跳过带 `@` 的名字）和缓存里没有的，取 blend 里打包的贴图
+  （Albedo / MGA / Normal / Emission，按名字前缀认：Blender 名字最长 63 字符，会截成 `..._rgbx_Alb`），写进 materials.json。
+- UE 的 FBX 导入会把材质名末尾的 `_skin<N>` 截掉（`pc_a07_hd_skin2` -> `pc_a07_hd`，后面加 `_`、改成 `-skin` 都没用），
+  所以导入器按 **imported_material_slot_name**（FBX 里的原名）找材质；`-skin<N>` 再换回 `_skin<N>` 查游戏数据。
+- 镜片：blend 叫 `<零件>_Transparent_mat`（还可能被截成 `_Transpare_mat`），游戏数据叫 `<零件>_Transparent`：按前缀对上。
+- 挂在骨头上的硬零件（头纱、头冠、兔耳、戒指）在 FBX 骨骼网格里不存在"挂"这回事，会留在半空：导出前改成整块蒙皮到那根骨头。
+- 覆盖导入会保留旧的材质槽：mesh_options 打开 `reset_to_fbx_on_material_conflict`。
+- 一次编辑器会话连着导入几十套 4K 贴图的服装，显存涨到 11 GB 时 D3D12 设备丢失、编辑器退出过一次（12-06 21:28）；
+  已导入的不丢，用 `-Only` 从断点接着导。琳恩 j01 系列的贴图缓存要 `hq_material_data.py j01 --all --force-exports` 补。
+
+**菲欧娜的"无"**（`Tools/make_fiona_nude.py` -> `Import/wardrobe_fiona_nude`）：游戏里她所有服装底下的基础身体
+（`Fiona_BaseBody.blend`，去掉白色打底的 `inner` 壳），走 `fiona_build.py --body`，材质和她的服装一样处理。
+
+## 换身体为什么老出问题，以及加新模型前的检查表
+
+12-06 一天里换身体出了五次关节问题（脚踝两次、手肘两次、大腿根一次），用户："总结下为什么总是有问题，尽量其他模型能避免"。
+
+**根本原因**：把一具身体套到另一具的骨架上，两者可以在四个互不相干的方面不同，每一方面要用不同的办法处理。
+我每次只处理了当时暴露的那一个，而且有两次把一个方面的办法错用到另一个方面上：
+
+| 两具身体哪里不同 | 例子 | 正确处理（`UMishiDress`） | 用错办法的后果 |
+|---|---|---|---|
+| 1. 多出来的骨骼 | a08 的小腿扭转骨、裸身的膝盖辅助骨 | 按**名字 / 骨架层级**找它该跟的骨骼；关节处的取上下各一半 | 按绑定朝向找：腿直的时候大腿小腿分不出来，护腿留在大腿上 |
+| 2. 骨骼轴向约定 | Blender 导出的骨骼 Y 沿骨头，Unity 的 X 沿骨头；Biped 左右镜像 | 朝向差**吸附到 90° 的整数倍**（`SnapToAxes`），只换轴 | 不处理：整个身体塌成一团 |
+| 3. 绑定姿势 | 裸身手臂比 a06 低 17°；菲欧娜基础身体前臂差 37° | **不补偿**：直接抄她的朝向（吸附后的轴向除外） | 把姿势差当轴向差补上：弯着的手肘被拉成尖角 |
+| 4. 关节位置 / 比例 | 菲欧娜基础身体：肘 5.7 cm、手 20 cm、髋 6.9 cm | 差得远（> 4 cm）的骨骼走 **FK**：抄她的朝向，位置用自己的骨长从父骨骼推 | 抄她的关节位置：手肘、大腿根被撕开 |
+
+另外两个流程上的原因：
+- **验证方式不对**。前几次是拍全身图"看着差不多"就说修好了，关节在画面里只有几个像素，或者干脆在画外。
+  有两次机位跑到地板下面，拍到的是黑图，我还是往下走了。
+- **没先看数字**。日志里早就能看出问题（哪根骨骼跟了谁、绑定差多少度多少厘米），我是在用户第三次说不对之后才加的日志。
+
+**加一个新身体 / 新角色前，照这个顺序做**：
+1. 导入后先换上一次，读 `Saved\Logs\MishiUE.log` 里的 `MishiDress` 行，不要先看图：
+   - `not hers, goes with X`：逐条看 X 对不对（扭转骨跟的是不是它那一段肢体；关节辅助骨是不是"X and Y"）。
+   - `bind differs N deg (axes traded: M deg), D cm`：M 应该在同一条肢体上一致；N−M 的余量是姿势差（正常，不补偿）；
+     D > 4 cm 的应该带 `FK: its own lengths`，而且从那根骨骼往下整条都是。
+   - D 很大而身体又是同一套骨架，说明导出的单位或坐标系错了（1.6 cm 高的身体、躺着的身体），回去查导出。
+2. 蒙皮骨架和动作骨架不是一套的（菲欧娜基础身体是 Biped，她的动作是 UE 骨架）：在导出脚本里把肢体主骨**改名**成她的骨骼名并挂到她的骨骼下；
+   辅助骨的权重按**骨架层级**（最近的已对应祖先）归并，不要按名字猜（`bow_02` 名字像手臂，其实挂在脊柱下）。见 `Tools/fiona_build.py --body`。
+3. 再拍图，而且必须是：同一姿势、同一机位、**原版和换上去的各一张**，对着脚踝、膝盖、大腿根、手肘、手腕、肩各拍近景
+   （`bone` + `from` + `distance`，骨骼名用连字符：`Bip001-L-Foot`）；至少再拍一个大动作（踢腿 / 抬手过头）。
+   拍出来先确认画面里真的是那个关节，黑图、地板图不算。
+4. 只有拍到并对比过的才说"修好了"；exe 里没点过的要明说。
+
 ## 打包成 exe
 
 11-29 用户："把这个游戏做成exe吧，做个类似ROE的选人的页面，选了人之后可以去密室，也可以展示战斗场面"。

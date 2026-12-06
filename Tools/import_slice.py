@@ -358,6 +358,9 @@ def mesh_options():
     setp(o, "import_materials", False)
     setp(o, "import_textures", False)
     setp(o, "create_physics_asset", False)
+    # (a body imported again over one that could not be deleted is a reimport, and a reimport keeps the old material slots:
+    # a wardrobe outfit kept its wrong slot names after its FBX was fixed, 12-06)
+    setp(o, "reset_to_fbx_on_material_conflict", True)
     setp(o, "automated_import_should_detect_type", False)
     sk = o.get_editor_property("skeletal_mesh_import_data")
     setp(sk, "import_morph_targets", True)
@@ -426,7 +429,9 @@ def step_body(who, fbx_name, clips):
         # the motion: from the per-frame tracks Unity sampled, not from the FBX takes (their translations read as zero);
         # a body that never was in Unity (12-05: Vindictus' Fiona, Tools/fiona_build.py) brings one FBX per clip instead
         fbx_dir = os.path.join(SRC, "anims")
-        if not os.path.isfile(os.path.join(SRC, who + "_anim.json")) and os.path.isdir(fbx_dir):
+        if not os.path.isfile(os.path.join(SRC, who + "_anim.json")) and not os.path.isdir(fbx_dir):
+            anims = []          # (a body alone - a wardrobe outfit, Tools/make_wardrobe.py: her clips move it)
+        elif not os.path.isfile(os.path.join(SRC, who + "_anim.json")) and os.path.isdir(fbx_dir):
             anims = fbx_clips(who, fbx_dir, skeleton, anim_folder)
         else:
             anims = mishi_anim.build(who, os.path.join(SRC, who + "_anim"), skeleton, mesh, anim_folder, FORCE, warn)
@@ -531,9 +536,17 @@ def find_mesh(meshes, node):
     return None
 
 
+def skeletal_slot(m):
+    """A body's material slot by the name its FBX gave it: Unreal rewrites some (it cuts "_skin<N>" - and "-skin<N>" - off
+    the end, it put "_mat" back on a lens the blend had named so), the imported name stays as the file had it (12-06)."""
+    name = str(m.get_editor_property("material_slot_name"))
+    imported = str(m.get_editor_property("imported_material_slot_name"))
+    return imported if imported and imported != "None" and imported != name else name
+
+
 def slot_names(mesh):
     if isinstance(mesh, unreal.SkeletalMesh):
-        return [str(m.get_editor_property("material_slot_name")) for m in mesh.get_editor_property("materials")]
+        return [skeletal_slot(m) for m in mesh.get_editor_property("materials")]
     return [str(m.get_editor_property("material_slot_name")) for m in mesh.get_editor_property("static_materials")]
 
 
@@ -579,6 +592,8 @@ def step_materials(slice_data, room_materials, her, him):
     for slot in used:
         if slot in game:
             defs[slot] = game[slot]
+        elif "-skin" in slot and slot.replace("-skin", "_skin") in game:
+            defs[slot] = game[slot.replace("-skin", "_skin")]     # (a "_skin<N>" name kept from Unreal's FBX import: wardrobe_export.py)
     # the man: the game's flat silhouette, and his own skin for those who would rather see him
     for extra in ("pc_a00_UnlitSilhouette", "pc_a00_nk_body"):
         if extra in game and MALE_BODY_SLOT in used:
@@ -693,7 +708,7 @@ def assign_skeletal(mesh, instances, male_style="skin"):
     mats = []
     missing = []
     for m in mesh.get_editor_property("materials"):          # (each element comes out as a copy: collect the changed copies)
-        slot = str(m.get_editor_property("material_slot_name"))
+        slot = skeletal_slot(m)
         if slot == MALE_BODY_SLOT:
             mi = male_style_material(instances, male_style)
         elif slot == MALE_EYES_SLOT:
