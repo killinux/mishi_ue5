@@ -1075,7 +1075,13 @@ powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
 - **乳摇**：游戏里是运行时物理，这里给两侧 breast_physics_01..04 各加一条骨骼弹簧（`BREAST_SPRING`）。
 - **武器**：游戏里的长剑 SK_Longsword01 挂 weapon_r（右手），盾 SK_Shield01 挂 shield_l（左前臂），UE Viewer 导出到
   `D:\vindictus_exports\fiona_weapons`；`fiona_build.py` 把它们放到挂点骨的绑定位置、权重全给那根骨，成为身体的一部分。
-- **还没有**：头发和裙子的物理、技能特效和语音。
+- **头发、裙子、羽毛的物理**（12-06）：`Tools/fiona_chains.py`（Blender）列出她的骨链写到 `Import/fiona_s01/fiona_chains.json`
+  （头发分叉，分叉的那根骨头不进弹簧，留着当锚点）；`make_fiona_slice.py` 的 `SPRING_KINDS` 用 ROE 调好的数（m02 的头发、
+  j08 的裙子、g05 的飘带），碰撞体挂在她改过名的主骨上（ROE 的臀部球是 Biped 轴向的偏移，没搬）。共 99 条链。
+  ```powershell
+  & "D:\Program Files\blender-3.6.15-windows-x64\blender.exe" -b E:\game_export\Vindictus\Fiona\blend\PCF_005\PCF_005.blend --python Tools\fiona_chains.py -- Import\fiona_s01
+  ```
+- **还没有**：技能特效和语音。
   大招会让她跑出好几米（动作自带的位移），镜头跟着走。
 
 ## 打包成 exe
