@@ -27,9 +27,7 @@ private:
 	TWeakObjectPtr<USkeletalMeshComponent> Leader;
 	TArray<int32> LeaderIndex;            // per bone of this body: the leader's bone of the same name (INDEX_NONE: none)
 	TArray<FTransform> Component;         // this body's pose, component space (scratch)
-	// per bone of this body: what turns the leader's bone, in its own bind pose, into this body's in its bind pose.  The two
-	// were bound apart - a08's feet are bound on tiptoe for its heels, a06's are not: her turn of the foot copied as it is
-	// twisted a08's ankle ("脚脖子还是不对"); her turn away from her bind pose put on a08's own bind pose is the same motion.
+	// per bone of this body: how far its bind pose is turned from hers (only logged: see Follow)
 	TArray<FQuat> BindTurn;
 	// per bone she has not: the bone of this body it goes with (INDEX_NONE: none, the root) and where it is from that one
 	TArray<int32> Driver, Driver2;         // (Driver2: a helper at a joint goes halfway between the two)

@@ -151,15 +151,12 @@ void UMishiDress::Follow()
 	const TArray<FTransform>& Hers = L->GetComponentSpaceTransforms();
 	const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
 	Component.SetNumUninitialized(Num);
-	// her bones first (her bone where it is, turned as far from her bind pose as hers is, from this body's bind pose) ...
+	// her bones first, as hers are.  (Not "her turn away from her bind pose, on this body's bind pose": the two are bound in
+	// other poses - the nude body's arms 17 degrees from a06's - while the joints still come where hers are, so the limb
+	// turned off the line of its own bones: a crease in the bent elbow, 12-06 "右胳膊肘弯曲的地方，有一点点不对".)
 	for (int32 I = 0; I < Num; ++I)
-	{
-		const int32 H = LeaderIndex[I];
-		if (!Hers.IsValidIndex(H))
-			continue;
-		Component[I] = Hers[H];
-		Component[I].SetRotation((Hers[H].GetRotation() * BindTurn[I]).GetNormalized());
-	}
+		if (Hers.IsValidIndex(LeaderIndex[I]))
+			Component[I] = Hers[LeaderIndex[I]];
 	// ... then the others, each with the bone it goes with (parents come first: a driver that is not hers is done by then)
 	for (int32 I = 0; I < Num; ++I)
 		if (!Hers.IsValidIndex(LeaderIndex[I]))
