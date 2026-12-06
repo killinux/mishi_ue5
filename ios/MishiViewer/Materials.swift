@@ -12,7 +12,8 @@ enum Materials {
          "pc_a_nk_eyes": eyes(model),
          "pc_a_nk_eyebrow": brows(model),
          "pc_a_nk_tears": hidden(),
-         "pc_a_nk_hair": hair(model)]
+         "pc_a_nk_hair": hair(model, soft: false),
+         "pc_a_nk_hair#soft": hair(model, soft: true)]
     }
 
     /// A map of numbers, not colours (a normal, a mask), for a shader modifier's own sampler: as a Metal texture, linear.
@@ -108,23 +109,37 @@ enum Materials {
         return m
     }
 
-    static func hair(_ model: Model) -> SCNMaterial {
+    /// The hair in two layers: the strands' solid middles cut hard (they write depth, they cast the shadow), and over them the
+    /// fine ends the cut throws away, blended.
+    static func hair(_ model: Model, soft: Bool) -> SCNMaterial {
         let m = SCNMaterial()
-        m.name = "hair"
+        m.name = soft ? "hair soft" : "hair"
         m.lightingModel = .physicallyBased
         set(m.diffuse, model.texture("pc_a_nk_hair_rgbx_Albedo"))
         set(m.normal, model.texture("pc_common_hair_rgbx_Normal__nrm"))
         m.normal.intensity = 0.6
-        m.roughness.contents = 0.42
+        m.roughness.contents = 0.40
         m.metalness.contents = 0.0
         m.isDoubleSided = true
-        m.blendMode = .replace
-        // the strands' cards: cut at the game's threshold
-        m.shaderModifiers = [.surface: """
-        #pragma body
-        if (_surface.diffuse.a < 0.5) { discard_fragment(); }
-        _surface.diffuse.rgb *= float3(0.981, 0.93, 0.93);
-        """]
+        if soft {
+            m.blendMode = .alpha
+            m.writesToDepthBuffer = false
+            m.shaderModifiers = [.surface: """
+            #pragma body
+            float a = _surface.diffuse.a;
+            if (a >= 0.6 || a < 0.03) { discard_fragment(); }
+            _surface.diffuse.rgb *= float3(0.981, 0.93, 0.93);
+            _surface.diffuse.a = a / 0.6;
+            _surface.diffuse.rgb *= _surface.diffuse.a;
+            """]
+        } else {
+            m.blendMode = .replace
+            m.shaderModifiers = [.surface: """
+            #pragma body
+            if (_surface.diffuse.a < 0.6) { discard_fragment(); }
+            _surface.diffuse.rgb *= float3(0.981, 0.93, 0.93);
+            """]
+        }
         return m
     }
 

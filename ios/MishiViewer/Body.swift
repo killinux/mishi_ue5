@@ -86,20 +86,26 @@ final class Body {
                                                    primitiveCount: part.indices / 3, bytesPerIndex: 4))
                 mats.append(materials[part.material] ?? SCNMaterial())
             }
-            let geometry = SCNGeometry(sources: [source(.vertex, mesh.positions, 3), source(.normal, mesh.normals, 3),
-                                                 source(.tangent, mesh.tangents, 4), source(.texcoord, mesh.uvs, 2)], elements: elements)
-            geometry.materials = mats
-            let node = SCNNode(geometry: geometry)
-            node.name = mesh.name
-            let skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: inverseValues,
-                                     boneWeights: weights, boneIndices: indices)
-            skinner.skeleton = rig
-            node.skinner = skinner
-            node.castsShadow = true
-            // (she leaves her bind pose's box: never culled)
-            node.boundingBox = (SCNVector3(-3, -1, -3), SCNVector3(3, 3, 3))
-            root.addChildNode(node)
-            meshNodes.append(node)
+            let sources = [source(.vertex, mesh.positions, 3), source(.normal, mesh.normals, 3),
+                           source(.tangent, mesh.tangents, 4), source(.texcoord, mesh.uvs, 2)]
+            // (a second layer over the first where a material has a soft twin: the hair's fine ends, blended)
+            let soft = mesh.parts.map { materials[$0.material + "#soft"] }
+            for layer in 0 ..< (soft.contains { $0 != nil } ? 2 : 1) {
+                let geometry = SCNGeometry(sources: sources, elements: elements)
+                geometry.materials = layer == 0 ? mats : zip(mats, soft).map { $1 ?? Materials.hidden() }
+                let node = SCNNode(geometry: geometry)
+                node.name = mesh.name + (layer == 0 ? "" : "#soft")
+                let skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: inverseValues,
+                                         boneWeights: weights, boneIndices: indices)
+                skinner.skeleton = rig
+                node.skinner = skinner
+                node.castsShadow = layer == 0
+                node.renderingOrder = layer == 0 ? 0 : 10
+                // (she leaves her bind pose's box: never culled)
+                node.boundingBox = (SCNVector3(-3, -1, -3), SCNVector3(3, 3, 3))
+                root.addChildNode(node)
+                meshNodes.append(node)
+            }
         }
     }
 
@@ -154,6 +160,7 @@ final class Body {
                                    scale: simd_mix(fadeFrom[i].scale, pose[i].scale, SIMD3(repeating: k)))
             }
         }
+        blink(&pose, dt)
         current = pose
         apply(pose)
         look()
@@ -165,6 +172,35 @@ final class Body {
             offset = simd_mix(offset, want, SIMD3(repeating: k))
             centred = true
             rig.simdPosition = offset
+        }
+    }
+
+    // her lids: a blink every few seconds (the upper lids' bones turned down over the eye, the lower ones a little up)
+    private var blinkClock = 2.0
+    private var blinkAt = 0.0
+    private static let lidTest: [Float] = (ProcessInfo.processInfo.environment["MISHI_BLINK"] ?? "").split(separator: ",").compactMap { Float($0) }
+
+    private func blink(_ pose: inout [BonePose], _ dt: Double) {
+        blinkClock -= dt
+        if blinkClock <= 0 {
+            blinkAt = 0.22
+            blinkClock = Double.random(in: 2.2 ... 5.5)
+        }
+        var closed: Float = 0
+        if blinkAt > 0 {
+            blinkAt -= dt
+            let k = Float(1 - blinkAt / 0.22)                    // 0 .. 1 through the blink
+            closed = k < 0.4 ? k / 0.4 : 1 - (k - 0.4) / 0.6     // shut fast, open slower
+        }
+        var axis = SIMD3<Float>(0, 0, 1), full: Float = 0.5
+        if Body.lidTest.count >= 4 {
+            axis = simd_normalize(SIMD3(Body.lidTest[0], Body.lidTest[1], Body.lidTest[2])); full = Body.lidTest[3]; closed = 1
+        }
+        guard closed > 0 else { return }
+        for (name, amount) in [("Bip001 Eyelid_LT", full), ("Bip001 Eyelid_RT", full), ("Bip001 Eyelid_LB", -full * 0.15), ("Bip001 Eyelid_RB", -full * 0.15)] {
+            if let i = model.file.bones.firstIndex(of: name) {
+                pose[i].rotation = pose[i].rotation * simd_quatf(angle: amount * closed, axis: axis)
+            }
         }
     }
 
@@ -233,8 +269,8 @@ enum Stance {
         let breath = sin(t * 1.5)
         let sway = sin(t * 0.55)
         // (the bones' own axes: found by trying - see README; the left and right arms are mirror images)
-        turn("Bip001 L UpperArm", simd_quatf(angle: 1.18 + 0.01 * breath, axis: SIMD3(0, 1, 0)))
-        turn("Bip001 R UpperArm", simd_quatf(angle: -1.18 - 0.01 * breath, axis: SIMD3(0, 1, 0)))
+        turn("Bip001 L UpperArm", simd_quatf(angle: 1.30 + 0.01 * breath, axis: SIMD3(0, 1, 0)))
+        turn("Bip001 R UpperArm", simd_quatf(angle: -1.30 - 0.01 * breath, axis: SIMD3(0, 1, 0)))
         turn("Bip001 L Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
         turn("Bip001 R Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
         if foot.count > 3, foot[3] != 0 {
