@@ -11,7 +11,7 @@ struct ModelFile: Decodable {
         let parts: [Part]
     }
     struct Clip: Decodable { let name: String; let frames: Int; let offset: Int }
-    struct Motion: Decodable { let name: String; let clip: String?; let loop: Bool }
+    struct Motion: Decodable { let name: String; let clip: String?; let loop: Bool; let next: String?; let label: String? }
     let fps: Int
     let bones: [String]
     let parents: [Int]

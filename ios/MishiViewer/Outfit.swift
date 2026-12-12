@@ -14,6 +14,9 @@ struct OutfitFile: Decodable {
     let parents: [Int]
     let inverse_bind: Int
     let meshes: [ModelFile.Mesh]
+    let fps: Int?
+    let clips: [ModelFile.Clip]?
+    let parts: [ModelFile.Motion]?
 }
 
 final class Outfit {
@@ -29,6 +32,17 @@ final class Outfit {
     private let body: Body
     private(set) var report: [String] = []
     private var cloth: Cloth?
+    /// Its own skeleton's motion (a battle slice's), for her to play: her bones set from it by name (Body.Source).
+    private(set) var source: Body.Source?
+    /// The moves there are, as the panel names them.
+    var moves: [(name: String, label: String)] {
+        (source?.parts ?? []).compactMap { p in p.label.flatMap { $0.isEmpty ? nil : (p.name, $0) } }
+    }
+    /// Bones only its own motion moves (the weapon: "Root" and what hangs on it outside the Biped) - from the clip while one
+    /// of its moves plays; the weapon is shown only then.
+    private var byClip: [Bool] = []
+    private var weapons: [SCNNode] = []
+    private var parents: [Int] = []
     var physicsOn = true
     /// Start the cloth again from where the pose has it (after a jump: put on, a new pose snapped in).
     func settle() { cloth?.reset() }
@@ -100,6 +114,16 @@ final class Outfit {
         }
         world = bind
         done = Array(repeating: false, count: nb)
+        parents = f.parents
+        func outsideBiped(_ i: Int) -> Bool {
+            var j = i
+            while j >= 0 { if f.bones[j].hasPrefix("Bip001") { return false }; j = f.parents[j] }
+            return hers[f.bones[i]] == nil
+        }
+        byClip = (0 ..< nb).map(outsideBiped)
+        if let clips = f.clips, !clips.isEmpty, let parts = f.parts {
+            source = Body.Source(id: id, data: data, fps: f.fps ?? 60, bones: f.bones, clips: clips, parts: parts, hers: body.model.file.bones)
+        }
         cloth = Cloth(bones: f.bones, parents: f.parents, bind: bind)
 
         // the meshes, skinned to its own bones
@@ -129,6 +153,10 @@ final class Outfit {
             node.castsShadow = true
             node.boundingBox = (SCNVector3(-3, -1, -3), SCNVector3(3, 3, 3))
             root.addChildNode(node)
+            if mesh.parts.allSatisfy({ $0.material.hasPrefix("wp_") }) {
+                weapons.append(node)
+                node.isHidden = true
+            }
         }
         for line in report { print("MishiOutfit \(id) " + line) }
     }
@@ -137,11 +165,19 @@ final class Outfit {
     func update(dt: Double) {
         let herWorld = body.bones.map { $0.simdWorldTransform }
         let rigWorld = root.parent?.simdWorldTransform ?? matrix_identity_float4x4
+        let clipPose: [BonePose]? = body.source === source && source != nil ? body.sourcePose : nil
+        for w in weapons where w.isHidden != (clipPose == nil) { w.isHidden = clipPose == nil }
         for i in 0 ..< done.count { done[i] = false }
         func solve(_ i: Int) -> simd_float4x4 {
             if done[i] { return world[i] }
             done[i] = true            // (set first: a loop through a bad leader ends at the bind pose)
             var m = bind[i]
+            if let cp = clipPose, byClip[i], i < cp.count {
+                let local = Outfit.matrix(cp[i])
+                m = parents[i] >= 0 ? solve(parents[i]) * local : rigWorld * local
+                world[i] = m
+                return m
+            }
             switch rules[i] {
             case let .copy(h, d):
                 m = Outfit.compose(Outfit.m3(herWorld[h]) * d, Outfit.place(herWorld[h]))
@@ -156,6 +192,7 @@ final class Outfit {
             return m
         }
         for i in 0 ..< nodes.count { _ = solve(i) }
+        cloth?.clipName = body.motion
         if physicsOn { cloth?.step(&world, dt: dt, body: body) }
         for i in 0 ..< nodes.count {
             nodes[i].simdWorldTransform = world[i]
@@ -172,6 +209,11 @@ final class Outfit {
             return "Bip001 \(side) \(limb)"
         }
         return nil
+    }
+
+    static func matrix(_ p: BonePose) -> simd_float4x4 {
+        let r = simd_float3x3(p.rotation)
+        return compose(simd_float3x3(r.columns.0 * p.scale.x, r.columns.1 * p.scale.y, r.columns.2 * p.scale.z), p.position)
     }
 
     static func m3(_ m: simd_float4x4) -> simd_float3x3 {

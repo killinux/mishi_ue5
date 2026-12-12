@@ -14,6 +14,7 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     @Published var framing = 0
     static let framings = ["全身", "上身", "脸"]
     @Published var wet = false
+    @Published var wind = Cloth.windOn
     @Published var slow = false
     private var skins: [SCNMaterial] = []
     @Published var error: String?
@@ -21,6 +22,8 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     static let wardrobe: [(id: String, label: String, heels: Bool)] = [("a08", "嫉妒女神", true)]
     private var outfits: [Outfit] = []
     @Published var outfitNames: [String] = []
+    /// The battle moves (an outfit's slice's), as (part name, label).
+    @Published var battle: [(name: String, label: String)] = []
     @Published var wearing: Int? = nil
     private var lastWorn = 0
     private var lastFrame: TimeInterval?
@@ -34,6 +37,7 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
             materials["pc_a08_hd_skin"] = Materials.skin(model, "pc_a08_hd_skin", detail: 0.5, maps: "pc_a08_hd_body1")
             materials["pc_a08_hd_body1"] = Materials.cloth(model, "pc_a08_hd_body1")
             materials["pc_a08_hd_body2"] = Materials.cloth(model, "pc_a08_hd_body2")
+            materials["wp_a_08_hd"] = Materials.cloth(model, "wp_a_08_hd", maps: "wp_a08")
             skins = materials.filter { $0.key.hasSuffix("_body") || $0.key.hasSuffix("_face") || $0.key.hasSuffix("_skin") }.map { $0.value }
             let b = Body(model: model, materials: materials)
             stage.turntable.addChildNode(b.root)
@@ -42,10 +46,15 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
                 guard let o = Outfit(id: w.id, label: w.label, model: model, body: b, materials: materials) else { continue }
                 o.root.isHidden = true
                 b.wear(o.root)
+                if let src = o.source {
+                    b.add(src)
+                    battle += o.moves
+                }
                 outfits.append(o)
                 outfitNames.append(w.label)
             }
             if !outfits.isEmpty && ProcessInfo.processInfo.environment["MISHI_NUDE"] == nil { dress(0) }
+            if ProcessInfo.processInfo.environment["MISHI_NOWIND"] != nil { Cloth.windOn = false; wind = false }
             if ProcessInfo.processInfo.environment["MISHI_NOCLOTH"] != nil { outfits.forEach { $0.physicsOn = false } }
             motions = b.motions.filter { $0.loop }.map { $0.name }
             if let asked = ProcessInfo.processInfo.environment["MISHI_MOTION"] { play(asked) }
@@ -104,6 +113,32 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     /// The next outfit.
     func nextOutfit() { dress(((wearing ?? -1) + 1) % max(outfits.count, 1)) }
 
+    // (for the checks: MISHI_COLLIDERS=1 shows what the cloth keeps out of, as red see-through balls)
+    static let showColliders = ProcessInfo.processInfo.environment["MISHI_COLLIDERS"] != nil
+    private var colliderNodes: [SCNNode] = []
+    private func drawColliders(_ b: Body) {
+        let cs = b.colliders()
+        var k = 0
+        for c in cs {
+            for t in stride(from: Float(0), through: 1, by: c.a == c.b ? 2 : 0.25) {
+                if k == colliderNodes.count {
+                    let m = SCNMaterial()
+                    m.diffuse.contents = UIColor(red: 1, green: 0.1, blue: 0.1, alpha: 0.35)
+                    m.lightingModel = .constant
+                    m.writesToDepthBuffer = false
+                    let n = SCNNode(geometry: SCNSphere(radius: 1))
+                    n.geometry?.materials = [m]
+                    n.renderingOrder = 50
+                    stage.scene.rootNode.addChildNode(n)
+                    colliderNodes.append(n)
+                }
+                let n = colliderNodes[k]; k += 1
+                n.simdWorldPosition = simd_mix(c.a, c.b, SIMD3(repeating: t))
+                n.simdScale = SIMD3(repeating: c.ra + (c.rb - c.ra) * t)
+            }
+        }
+    }
+
     func nextLook() {
         look = (look + 1) % Stage.looks.count
         stage.setLook(look)
@@ -147,6 +182,9 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let dt = lastFrame.map { min(time - $0, 0.1) } ?? 0
         lastFrame = time
         if let w = wearing, w < outfits.count { outfits[w].update(dt: dt) }
+        if Viewer.showColliders, let b = body { drawColliders(b) }
+        // (a move once through goes on to the next by itself: the panel follows)
+        if let m = body?.motion, m != motion { DispatchQueue.main.async { self.motion = m } }
         if turning { stage.turntable.eulerAngles.y += 0.004 }
     }
 }
@@ -203,6 +241,15 @@ struct ViewerView: View {
                             }
                         }.padding(.horizontal, 16)
                     }
+                    if !viewer.battle.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(Array(viewer.battle.enumerated()), id: \.offset) { _, move in
+                                    chip(move.label, on: viewer.motion == move.name) { viewer.play(move.name) }
+                                }
+                            }.padding(.horizontal, 16)
+                        }
+                    }
                     ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
                         if !viewer.outfitNames.isEmpty {
                             chip(viewer.wearing == nil ? "穿上衣服" : "隐藏衣服", on: viewer.wearing == nil) { viewer.toggleClothes() }
@@ -215,6 +262,9 @@ struct ViewerView: View {
                         chip("注视", on: viewer.eyesOn) { viewer.eyesOn.toggle() }
                         chip("镜头：" + Viewer.framings[viewer.framing], on: viewer.framing != 0) { viewer.nextFraming() }
                         chip("灯光：" + Stage.looks[viewer.look].name, on: viewer.look != 0) { viewer.nextLook() }
+                        if !viewer.outfitNames.isEmpty {
+                            chip("风", on: viewer.wind) { viewer.wind.toggle(); Cloth.windOn = viewer.wind }
+                        }
                         chip("出汗", on: viewer.wet) { viewer.toggleWet() }
                         chip("慢放", on: viewer.slow) { viewer.toggleSlow() }
                         chip("复位", on: false) { viewer.reset() }

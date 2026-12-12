@@ -36,27 +36,52 @@ final class Body {
         didSet { Stance.feetOn = flatFeet }
     }
 
-    /// Her legs as capsules (world): hip to knee, knee to ankle - for the cloth to keep out of.
-    func legCapsules() -> [(a: SIMD3<Float>, b: SIMD3<Float>, r: Float)] {
-        var out: [(a: SIMD3<Float>, b: SIMD3<Float>, r: Float)] = []
-        for side in ["L", "R"] {
-            guard let t = legBones[side + "T"], let c = legBones[side + "C"], let f = legBones[side + "F"] else { continue }
-            let hip = t.simdWorldPosition, knee = c.simdWorldPosition, ankle = f.simdWorldPosition
-            // (the thigh's top fifth left out: the hip plates the strips hang from sit there)
-            out.append((simd_mix(hip, knee, SIMD3(repeating: 0.2)), knee, 0.072))
-            out.append((knee, ankle, 0.05))
-        }
-        return out
-    }
-    private lazy var legBones: [String: SCNNode] = {
-        var d: [String: SCNNode] = [:]
-        for side in ["L", "R"] {
-            for (k, n) in [("T", "Thigh"), ("C", "Calf"), ("F", "Foot")] {
-                d[side + k] = bones.first { $0.name == "Bip001 \(side) \(n)" }
-            }
-        }
-        return d
+    /// What the cloth keeps out of: spheres and tapered capsules on her bones (world).  Sizes are the Windows version's springs
+    /// for a08 (slice.json "springs.colliders"); the buttocks' balls are placed here as she stands bound (facing +Z, her left +X),
+    /// in metres from the bone - the Windows offsets are in UE's bone axes, which are not these (drawn with MISHI_COLLIDERS=1, they
+    /// sat out at her hips' sides).  MISHI_GLUTE = "side,down,back" moves the buttocks' pair for the checks.
+    struct Collider { let a: String; let b: String?; let ra: Float; let rb: Float; let at: SIMD3<Float> }
+    static let colliderSet: [Collider] = {
+        let g = (ProcessInfo.processInfo.environment["MISHI_GLUTE"] ?? "0.065,0.0,0.055").split(separator: ",").compactMap { Float($0) }
+        let side = g.count > 0 ? g[0] : 0.065, down = g.count > 1 ? g[1] : 0.0, back = g.count > 2 ? g[2] : 0.055
+        return [
+            Collider(a: "Bip001 Pelvis", b: nil, ra: 0.105, rb: 0.105, at: .zero),
+            Collider(a: "Bip001 L Thigh", b: "Bip001 L Calf", ra: 0.0821, rb: 0.0539, at: .zero),
+            Collider(a: "Bip001 R Thigh", b: "Bip001 R Calf", ra: 0.0821, rb: 0.0539, at: .zero),
+            Collider(a: "Bip001 L Calf", b: "Bip001 L Foot", ra: 0.055, rb: 0.038, at: .zero),
+            Collider(a: "Bip001 R Calf", b: "Bip001 R Foot", ra: 0.055, rb: 0.038, at: .zero),
+            Collider(a: "Bip001 Pelvis", b: nil, ra: 0.0767, rb: 0.0767, at: SIMD3(side, -down, -back)),
+            Collider(a: "Bip001 Pelvis", b: nil, ra: 0.0767, rb: 0.0767, at: SIMD3(-side, -down, -back)),
+            // (where the buttock goes over into the back of the thigh: on the thigh, so it follows the leg)
+            Collider(a: "Bip001 L Thigh", b: nil, ra: 0.0667, rb: 0.0667, at: SIMD3(0.012, -0.045, -0.04)),
+            Collider(a: "Bip001 R Thigh", b: nil, ra: 0.0667, rb: 0.0667, at: SIMD3(-0.012, -0.045, -0.04)),
+        ]
     }()
+    /// Each collider's offset in its bone's own frame (from the bind pose's world frame of the bone).
+    private lazy var colliderLocal: [SIMD3<Float>] = {
+        let inv = model.inverseBind
+        return Body.colliderSet.map { c in
+            guard let i = model.file.bones.firstIndex(of: c.a), inv[i] != matrix_identity_float4x4 else { return .zero }
+            return simd_make_float3(inv[i] * SIMD4(c.at, 0))          // (a direction: the bind frame's turn undone)
+        }
+    }()
+
+    /// The colliders where she is now: (a, b, radius at a, radius at b); a sphere has a == b.
+    func colliders() -> [(a: SIMD3<Float>, b: SIMD3<Float>, ra: Float, rb: Float)] {
+        zip(Body.colliderSet, colliderLocal).compactMap { c, local in
+            guard let na = bone(c.a) else { return nil }
+            let a = simd_make_float3(na.simdWorldTransform * SIMD4(local, 1))
+            let b = c.b.flatMap { bone($0) }?.simdWorldPosition ?? a
+            return (a, b, c.ra, c.rb)
+        }
+    }
+    private var byName: [String: SCNNode] = [:]
+    private func bone(_ name: String) -> SCNNode? {
+        if let n = byName[name] { return n }
+        let n = bones.first { $0.name == name }
+        byName[name] = n
+        return n
+    }
 
     /// Something worn: hung where her bones are (moved with her when she is centred).
     func wear(_ node: SCNNode) { rig.addChildNode(node) }
@@ -167,6 +192,9 @@ final class Body {
         return simd_act(head.presentation.simdWorldOrientation * headBind.inverse, SIMD3<Float>(0, 0, 1))
     }
 
+    /// A bone's frame now (world, the model's values - not the presentation's).
+    func place(matrix bone: String) -> simd_float4x4? { self.bone(bone)?.simdWorldTransform }
+
     /// Where a bone stands now (world), for the camera's framings.
     func place(of bone: String) -> SIMD3<Float>? {
         bones.first { $0.name == bone }?.presentation.simdWorldPosition
@@ -174,23 +202,73 @@ final class Body {
 
     var motions: [ModelFile.Motion] { model.file.parts.filter { $0.clip != nil && clipIndex[$0.clip!] != nil } }
 
-    /// A part of the slice by its name; "" is the pose she was bound in.
+    /// Another skeleton's motion she can play (an outfit's battle slice): its clips, in its bones' order, and for each of her
+    /// bones the one of the same name there (-1: none - hers stays as bound under its parent).
+    final class Source {
+        let id: String
+        let data: Data
+        let fps: Int
+        let count: Int
+        let clips: [ModelFile.Clip]
+        let parts: [ModelFile.Motion]
+        let map: [Int]
+        init(id: String, data: Data, fps: Int, bones: [String], clips: [ModelFile.Clip], parts: [ModelFile.Motion], hers: [String]) {
+            self.id = id; self.data = data; self.fps = fps; self.count = bones.count; self.clips = clips; self.parts = parts
+            let at = Dictionary(bones.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+            let alias = ["Root_G": "Root"]                // (her skeleton's top is "Root_G", the battle rigs' "Root")
+            map = hers.map { at[$0] ?? alias[$0].flatMap { at[$0] } ?? -1 }
+        }
+    }
+    private var sources: [Source] = []
+    func add(_ source: Source) { sources.append(source) }
+
+    /// The source playing now (nil: her own clips, or the stance) and its bones' pose this frame, in its own order.
+    private(set) var source: Source?
+    private(set) var sourcePose: [BonePose] = []
+    private var nextPart = ""
+
+    /// A part of the slice by its name - hers, or a source's; "" is the pose she was bound in.
     func play(_ name: String) {
         fadeFrom = current
         fade = 0
         motion = name
         clock = 0
+        source = nil
+        nextPart = ""
         if let part = model.file.parts.first(where: { $0.name == name }), let c = part.clip, let i = clipIndex[c] {
             clip = model.file.clips[i]
             clipLoops = true
+        } else if let src = sources.first(where: { s in s.parts.contains { $0.name == name } }),
+                  let part = src.parts.first(where: { $0.name == name }), let c = src.clips.first(where: { $0.name == part.clip }) {
+            source = src
+            clip = c
+            clipLoops = part.loop
+            nextPart = part.next ?? ""
         } else {
             clip = nil
         }
-        let want: CGFloat = clip == nil ? 0 : 1
+        // the table only under her own (密室) poses
+        let want: CGFloat = clip == nil || source != nil ? 0 : 1
         if table.opacity != want || table.isHidden == (want == 1) {
             table.removeAllActions()
             if want == 1 { table.isHidden = false }
             table.runAction(.sequence([.fadeOpacity(to: want, duration: 0.45), .run { n in n.isHidden = want == 0 }]))
+        }
+    }
+
+    /// A clip's pose at time t (frames, fractional), bone by bone, out of a block of frames of n bones.
+    private static func sample(_ data: Data, _ c: ModelFile.Clip, _ n: Int, _ t: Double) -> [BonePose] {
+        let a = Int(t), b = min(a + 1, c.frames - 1)
+        let k = Float(t - Double(a))
+        return data.withUnsafeBytes { raw in
+            let p = raw.baseAddress!.advanced(by: c.offset).assumingMemoryBound(to: Float.self)
+            let fa = UnsafeBufferPointer(start: p.advanced(by: a * n * 10), count: n * 10)
+            let fb = UnsafeBufferPointer(start: p.advanced(by: b * n * 10), count: n * 10)
+            return (0 ..< n).map { i in
+                let x = Body.pose(fa, i), y = Body.pose(fb, i)
+                return BonePose(position: simd_mix(x.position, y.position, SIMD3(repeating: k)),
+                                rotation: simd_slerp(x.rotation, y.rotation, k), scale: simd_mix(x.scale, y.scale, SIMD3(repeating: k)))
+            }
         }
     }
 
@@ -200,22 +278,20 @@ final class Body {
         if !paused { clock += dt * speed }
         var pose = bindPose
         if let c = clip {
-            let f = model.file
-            let nb = f.bones.count
+            let fps = Double(source?.fps ?? model.file.fps)
             let last = Double(c.frames - 1)
-            var t = clock * Double(f.fps)
+            var t = clock * fps
+            if !clipLoops && t >= last && !nextPart.isEmpty {
+                let next = nextPart
+                play(next)                  // (a move once through, then what follows it: back to the battle stance)
+                return update(at: time)
+            }
             t = clipLoops ? t.truncatingRemainder(dividingBy: max(last, 1)) : min(t, last)
-            let a = Int(t), b = min(a + 1, c.frames - 1)
-            let k = Float(t - Double(a))
-            model.data.withUnsafeBytes { raw in
-                let p = raw.baseAddress!.advanced(by: c.offset).assumingMemoryBound(to: Float.self)
-                let fa = UnsafeBufferPointer(start: p.advanced(by: a * nb * 10), count: nb * 10)
-                let fb = UnsafeBufferPointer(start: p.advanced(by: b * nb * 10), count: nb * 10)
-                for i in 0 ..< nb {
-                    let x = Body.pose(fa, i), y = Body.pose(fb, i)
-                    pose[i] = BonePose(position: simd_mix(x.position, y.position, SIMD3(repeating: k)),
-                                       rotation: simd_slerp(x.rotation, y.rotation, k), scale: simd_mix(x.scale, y.scale, SIMD3(repeating: k)))
-                }
+            if let src = source {
+                sourcePose = Body.sample(src.data, c, src.count, t)
+                for i in 0 ..< pose.count where src.map[i] >= 0 { pose[i] = sourcePose[src.map[i]] }
+            } else {
+                pose = Body.sample(model.data, c, model.file.bones.count, t)
             }
             if Stance.clipFeet && flatFeet { Stance.flatFeet(&pose, names: model.file.bones, feet: false) }
         } else {
@@ -263,7 +339,9 @@ final class Body {
             bones[fi].simdOrientation = pose[fi].rotation
             ankles += f.y; n += 1
         }
-        return n > 0 ? Stance.lift + (ankles / n - Stance.bindAnkle) : Stance.lift
+        // (only down, and by little: the 密室 clips stand her 1 cm lower than the bind pose; a battle move's jump lifts her ankles
+        // half a metre, and that is the clip's own, not to be added again)
+        return n > 0 ? Stance.lift + max(-0.03, min(0, ankles / n - Stance.bindAnkle)) : Stance.lift
     }
 
     // her lids: a blink every few seconds (the upper lids' bones turned down over the eye, the lower ones a little up)

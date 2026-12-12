@@ -165,13 +165,16 @@ enum Materials {
 
     /// An outfit's cloth, leather and metal (the game's ROE/Character): albedo with an alpha cut-out at 0.5 (lace, straps' holes),
     /// MGA(C): metal in red, gloss in green, occlusion in blue.
-    static func cloth(_ model: Model, _ name: String) -> SCNMaterial {
+    /// `maps`: whose pictures, when not named as the material (the weapon: material wp_a_08_hd, maps wp_a08).
+    static func cloth(_ model: Model, _ name: String, maps: String? = nil) -> SCNMaterial {
         let m = SCNMaterial()
         m.name = name
         m.lightingModel = .physicallyBased
-        set(m.diffuse, model.texture(name + "_rgbx_Albedo"))
-        set(m.normal, model.texture(name + "_rgbx_Normal__nrm"))
-        let mga = model.texture(name + "_rgbx_MGAC") ?? model.texture(name + "_rgbx_MGA")
+        let maps = maps ?? name
+        set(m.diffuse, model.texture(maps + "_rgbx_Albedo"))
+        // (the game cache's normal maps come as __nrm, plain RGB; the slice's own Unity export's are plain RGB already)
+        set(m.normal, model.texture(maps + "_rgbx_Normal__nrm") ?? model.texture(maps + "_rgbx_Normal"))
+        let mga = model.texture(maps + "_rgbx_MGAC") ?? model.texture(maps + "_rgbx_MGA")
         set(m.metalness, mga, components: .red)
         set(m.roughness, mga, components: .green)
         set(m.ambientOcclusion, mga, components: .blue)

@@ -29,6 +29,9 @@ OUTFIT = sys.argv[2] if sys.argv[1] == "--outfit" else None
 ARGS = sys.argv[3:] if OUTFIT else sys.argv[1:]
 SRC, TEX, OUT = ARGS[0], ARGS[1], ARGS[2]
 KEEP = set(ARGS[3].split(",")) if OUTFIT else None
+# a battle slice's parts, as the Windows version's panel names them (slice.json "phases")
+BATTLE_LABELS = {"idle_01": "战斗站姿", "idle_02": "展示", "react_01": "互动 1", "react_02": "互动 2", "skill_01": "技能 1",
+                 "skill_02": "技能 2", "skill_03": "大招", "hurt": "受击", "die": "倒下"}
 BAKE_SHAPES = {"E04_Shoulder_Right_001": 1.0}        # a corrective the clips hold at 100 throughout
 
 
@@ -218,21 +221,13 @@ def main():
         flat.extend(inv_bind.get(b, identity))
     inv_at = put("f", flat)
 
-    if OUTFIT:
-        # (only the vertices the kept parts use would be leaner; the whole mesh's vertices are kept - the indices point into them)
-        os.makedirs(OUT, exist_ok=True)
-        with open(os.path.join(OUT, "outfit_%s.json" % OUTFIT), "w", encoding="utf-8") as f:
-            json.dump({"bones": bones, "parents": parents, "inverse_bind": inv_at, "meshes": out_meshes,
-                       "mirrored": sorted(mirrored)}, f)
-        with open(os.path.join(OUT, "outfit_%s.bin" % OUTFIT), "wb") as f:
-            f.write(blob)
-        print("outfit %s: %d bones, %d meshes, %.1f MB" % (OUTFIT, len(bones), len(out_meshes), len(blob) / 1e6))
-        return
-
     # the motion
+    if OUTFIT and not os.path.isfile(os.path.join(SRC, "female_anim.bin")):
+        meta["clips"] = []
     data = array.array("f")
-    with open(os.path.join(SRC, "female_anim.bin"), "rb") as f:
-        data.frombytes(f.read())
+    if meta["clips"]:
+        with open(os.path.join(SRC, "female_anim.bin"), "rb") as f:
+            data.frombytes(f.read())
     fpf, nb = int(meta["floats_per_frame"]), len(bones)
     clips, offset = [], 0
     flips = set()
@@ -257,6 +252,22 @@ def main():
         print("mirror dropped from the motion of (the bind pose has none):", sorted(flips))
     if mirrored:
         print("bind poses with a mirror:", sorted(mirrored))
+
+    if OUTFIT:
+        # its own motion too (a battle slice's), in its own bones' order; the app sets her bones from it by name.
+        # (only the vertices the kept parts use would be leaner; the whole mesh's vertices are kept - the indices point into them)
+        with open(os.path.join(SRC, "slice.json"), encoding="utf-8") as f:
+            sl = json.load(f)
+        parts = [{"name": p["name"], "clip": p.get("female_clip"), "loop": bool(p.get("loop")), "next": p.get("next") or "",
+                  "label": BATTLE_LABELS.get(p["name"], "")} for p in sl.get("parts", []) if p.get("female_clip")]
+        os.makedirs(OUT, exist_ok=True)
+        with open(os.path.join(OUT, "outfit_%s.json" % OUTFIT), "w", encoding="utf-8") as f:
+            json.dump({"fps": meta["fps"], "bones": bones, "parents": parents, "inverse_bind": inv_at, "meshes": out_meshes,
+                       "mirrored": sorted(mirrored), "clips": clips, "parts": parts}, f, ensure_ascii=False)
+        with open(os.path.join(OUT, "outfit_%s.bin" % OUTFIT), "wb") as f:
+            f.write(blob)
+        print("outfit %s: %d bones, %d meshes, %d clips, %.1f MB" % (OUTFIT, len(bones), len(out_meshes), len(clips), len(blob) / 1e6))
+        return
 
     # how well the two agree: a bone's distance from its parent, bound and in the first frame
     worst = (0.0, "")
