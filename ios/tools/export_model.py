@@ -1,6 +1,10 @@
 """Mishi iOS: a body and its motion out of a slice's Unity export, as the viewer app reads them.
 
     python3 ios/tools/export_model.py <slice dir with female.fbx, female_anim.json/.bin> <texture dir> <out dir>
+    python3 ios/tools/export_model.py --outfit <id> <slice dir> <texture dir> <out dir> <material,material,...>
+
+The second form writes outfit_<id>.json/.bin: only the meshes' parts of those materials, skinned to the slice's own skeleton
+(its bones, parents and bind matrices; no motion - the app has it copy the body's pose by bone name, see Outfit.swift).
 
 Writes <out>/model.json + model.bin and copies the textures the materials name.  Pure Python (the FBX through
 Tools/mishi_fbx.py's reader: Blender 3.6 gives up on what Unity's exporter writes).
@@ -21,7 +25,10 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Tools"))
 import mishi_fbx as F
 
-SRC, TEX, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+OUTFIT = sys.argv[2] if sys.argv[1] == "--outfit" else None
+ARGS = sys.argv[3:] if OUTFIT else sys.argv[1:]
+SRC, TEX, OUT = ARGS[0], ARGS[1], ARGS[2]
+KEEP = set(ARGS[3].split(",")) if OUTFIT else None
 BAKE_SHAPES = {"E04_Shoulder_Right_001": 1.0}        # a corrective the clips hold at 100 throughout
 
 
@@ -111,6 +118,8 @@ def main():
         ml = g.find("LayerElementMaterial")
         per_polygon = ml.find("Materials").props[0] if ml.find("MappingInformationType").props[0] == "ByPolygon" else None
         names = mats_of.get(of_model[gid], [])
+        if KEEP is not None and not KEEP & set(names):
+            continue
         # the skin, and the shapes baked in
         weights = [[] for _ in range(len(v) // 3)]
         bind = None
@@ -188,9 +197,10 @@ def main():
             if last:
                 m = per_polygon[polygon] if per_polygon is not None else 0
                 mat = names[m] if m < len(names) else names[0]
-                tri = groups.setdefault(mat, [])
-                for i in range(1, len(poly) - 1):
-                    tri.extend((poly[0], poly[i], poly[i + 1]))
+                if KEEP is None or mat in KEEP:
+                    tri = groups.setdefault(mat, [])
+                    for i in range(1, len(poly) - 1):
+                        tri.extend((poly[0], poly[i], poly[i + 1]))
                 poly = []
                 polygon += 1
         nv = len(positions) // 3
@@ -207,6 +217,17 @@ def main():
     for b in bones:
         flat.extend(inv_bind.get(b, identity))
     inv_at = put("f", flat)
+
+    if OUTFIT:
+        # (only the vertices the kept parts use would be leaner; the whole mesh's vertices are kept - the indices point into them)
+        os.makedirs(OUT, exist_ok=True)
+        with open(os.path.join(OUT, "outfit_%s.json" % OUTFIT), "w", encoding="utf-8") as f:
+            json.dump({"bones": bones, "parents": parents, "inverse_bind": inv_at, "meshes": out_meshes,
+                       "mirrored": sorted(mirrored)}, f)
+        with open(os.path.join(OUT, "outfit_%s.bin" % OUTFIT), "wb") as f:
+            f.write(blob)
+        print("outfit %s: %d bones, %d meshes, %.1f MB" % (OUTFIT, len(bones), len(out_meshes), len(blob) / 1e6))
+        return
 
     # the motion
     data = array.array("f")

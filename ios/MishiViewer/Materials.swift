@@ -41,15 +41,17 @@ enum Materials {
         if let components { p.textureComponents = components }
     }
 
-    static func skin(_ model: Model, _ name: String, detail: Float) -> SCNMaterial {
+    /// `maps`: whose pictures, when not the material's own (an outfit's bare skin is painted in its first cloth's maps).
+    static func skin(_ model: Model, _ name: String, detail: Float, maps: String? = nil) -> SCNMaterial {
         let m = SCNMaterial()
         m.name = name
         m.lightingModel = .physicallyBased
-        set(m.diffuse, model.texture(name + "_rgbx_Albedo"))
-        set(m.normal, model.texture(name + "_rgbx_Normal__nrm"))
+        let maps = maps ?? name
+        set(m.diffuse, model.texture(maps + "_rgbx_Albedo"))
+        set(m.normal, model.texture(maps + "_rgbx_Normal__nrm"))
         // MGAC: the gloss in green (turned into roughness below), the occlusion in blue
-        set(m.roughness, model.texture(name + "_rgbx_MGAC"), components: .green)
-        set(m.ambientOcclusion, model.texture(name + "_rgbx_MGAC"), components: .blue)
+        set(m.roughness, model.texture(maps + "_rgbx_MGAC"), components: .green)
+        set(m.ambientOcclusion, model.texture(maps + "_rgbx_MGAC"), components: .blue)
         m.ambientOcclusion.intensity = 0.7
         m.metalness.contents = 0.0
         m.blendMode = .replace          // (the albedo's alpha is no opacity: she is solid)
@@ -158,6 +160,34 @@ enum Materials {
         m.transparencyMode = .aOne
         m.writesToDepthBuffer = false
         m.isDoubleSided = true
+        return m
+    }
+
+    /// An outfit's cloth, leather and metal (the game's ROE/Character): albedo with an alpha cut-out at 0.5 (lace, straps' holes),
+    /// MGA(C): metal in red, gloss in green, occlusion in blue.
+    static func cloth(_ model: Model, _ name: String) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.name = name
+        m.lightingModel = .physicallyBased
+        set(m.diffuse, model.texture(name + "_rgbx_Albedo"))
+        set(m.normal, model.texture(name + "_rgbx_Normal__nrm"))
+        let mga = model.texture(name + "_rgbx_MGAC") ?? model.texture(name + "_rgbx_MGA")
+        set(m.metalness, mga, components: .red)
+        set(m.roughness, mga, components: .green)
+        set(m.ambientOcclusion, mga, components: .blue)
+        m.ambientOcclusion.intensity = 0.8
+        m.isDoubleSided = true          // (a skirt's inside, a strap seen from behind)
+        m.blendMode = .replace
+        m.setValue(NSNumber(value: 1.0), forKey: "glossScale")
+        m.shaderModifiers = [.surface: """
+        #pragma arguments
+        float glossScale;
+        #pragma body
+        if (_surface.diffuse.a < 0.5) { discard_fragment(); }
+        _surface.diffuse.rgb = _surface.diffuse.rgb / max(_surface.diffuse.a, 0.02);
+        _surface.diffuse.a = 1.0;
+        _surface.roughness = 1.0 - clamp(_surface.roughness * glossScale, 0.0, 1.0);
+        """]
         return m
     }
 

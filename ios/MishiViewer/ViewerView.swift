@@ -17,17 +17,36 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
     @Published var slow = false
     private var skins: [SCNMaterial] = []
     @Published var error: String?
+    /// The outfits there are (in the app's Assets: export_model.py --outfit) and which she wears; nil: none.
+    static let wardrobe: [(id: String, label: String, heels: Bool)] = [("a08", "嫉妒女神", true)]
+    private var outfits: [Outfit] = []
+    @Published var outfitNames: [String] = []
+    @Published var wearing: Int? = nil
+    private var lastWorn = 0
+    private var lastFrame: TimeInterval?
     weak var view: SCNView?
 
     override init() {
         super.init()
         do {
             let model = try Model()
-            let materials = Materials.all(model)
-            skins = materials.filter { $0.key.hasSuffix("_body") || $0.key.hasSuffix("_face") }.map { $0.value }
+            var materials = Materials.all(model)
+            materials["pc_a08_hd_skin"] = Materials.skin(model, "pc_a08_hd_skin", detail: 0.5, maps: "pc_a08_hd_body1")
+            materials["pc_a08_hd_body1"] = Materials.cloth(model, "pc_a08_hd_body1")
+            materials["pc_a08_hd_body2"] = Materials.cloth(model, "pc_a08_hd_body2")
+            skins = materials.filter { $0.key.hasSuffix("_body") || $0.key.hasSuffix("_face") || $0.key.hasSuffix("_skin") }.map { $0.value }
             let b = Body(model: model, materials: materials)
             stage.turntable.addChildNode(b.root)
             body = b
+            for w in Viewer.wardrobe {
+                guard let o = Outfit(id: w.id, label: w.label, model: model, body: b, materials: materials) else { continue }
+                o.root.isHidden = true
+                b.wear(o.root)
+                outfits.append(o)
+                outfitNames.append(w.label)
+            }
+            if !outfits.isEmpty && ProcessInfo.processInfo.environment["MISHI_NUDE"] == nil { dress(0) }
+            if ProcessInfo.processInfo.environment["MISHI_NOCLOTH"] != nil { outfits.forEach { $0.physicsOn = false } }
             motions = b.motions.filter { $0.loop }.map { $0.name }
             if let asked = ProcessInfo.processInfo.environment["MISHI_MOTION"] { play(asked) }
             if let l = ProcessInfo.processInfo.environment["MISHI_LOOK"].flatMap({ Int($0) }) { look = l; stage.setLook(l) }
@@ -70,6 +89,21 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
         view.defaultCameraController.target = SCNVector3(target.x, target.y, target.z)
     }
 
+    /// Into an outfit (nil: none - her bare body).
+    func dress(_ index: Int?) {
+        wearing = index
+        if let index { lastWorn = index }
+        for (i, o) in outfits.enumerated() { o.root.isHidden = i != index; o.settle() }
+        body?.showSkin(index == nil)
+        body?.flatFeet = index.map { !Viewer.wardrobe[$0].heels } ?? true
+    }
+
+    /// The clothes off, or back on (the outfit worn last).
+    func toggleClothes() { dress(wearing == nil ? lastWorn : nil) }
+
+    /// The next outfit.
+    func nextOutfit() { dress(((wearing ?? -1) + 1) % max(outfits.count, 1)) }
+
     func nextLook() {
         look = (look + 1) % Stage.looks.count
         stage.setLook(look)
@@ -110,6 +144,9 @@ final class Viewer: NSObject, ObservableObject, SCNSceneRendererDelegate {
             cam.focusDistance = CGFloat(max(d, 0.15))
         }
         body?.update(at: time)
+        let dt = lastFrame.map { min(time - $0, 0.1) } ?? 0
+        lastFrame = time
+        if let w = wearing, w < outfits.count { outfits[w].update(dt: dt) }
         if turning { stage.turntable.eulerAngles.y += 0.004 }
     }
 }
@@ -167,6 +204,12 @@ struct ViewerView: View {
                         }.padding(.horizontal, 16)
                     }
                     ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
+                        if !viewer.outfitNames.isEmpty {
+                            chip(viewer.wearing == nil ? "穿上衣服" : "隐藏衣服", on: viewer.wearing == nil) { viewer.toggleClothes() }
+                            if viewer.outfitNames.count > 1 {
+                                chip("服装：" + (viewer.wearing.map { viewer.outfitNames[$0] } ?? "无"), on: false) { viewer.nextOutfit() }
+                            }
+                        }
                         chip(viewer.paused ? "继续" : "暂停", on: viewer.paused) { viewer.togglePause() }
                         chip("转台", on: viewer.turning) { viewer.turning.toggle() }
                         chip("注视", on: viewer.eyesOn) { viewer.eyesOn.toggle() }

@@ -31,6 +31,53 @@ final class Body {
     private var hips: SCNNode?
     private var offset = SIMD3<Float>(repeating: 0)
     private var centred = false
+    /// Her feet set flat (barefoot); off when she wears shoes made for the heels the clips stand her on.
+    var flatFeet = true {
+        didSet { Stance.feetOn = flatFeet }
+    }
+
+    /// Her legs as capsules (world): hip to knee, knee to ankle - for the cloth to keep out of.
+    func legCapsules() -> [(a: SIMD3<Float>, b: SIMD3<Float>, r: Float)] {
+        var out: [(a: SIMD3<Float>, b: SIMD3<Float>, r: Float)] = []
+        for side in ["L", "R"] {
+            guard let t = legBones[side + "T"], let c = legBones[side + "C"], let f = legBones[side + "F"] else { continue }
+            let hip = t.simdWorldPosition, knee = c.simdWorldPosition, ankle = f.simdWorldPosition
+            // (the thigh's top fifth left out: the hip plates the strips hang from sit there)
+            out.append((simd_mix(hip, knee, SIMD3(repeating: 0.2)), knee, 0.072))
+            out.append((knee, ankle, 0.05))
+        }
+        return out
+    }
+    private lazy var legBones: [String: SCNNode] = {
+        var d: [String: SCNNode] = [:]
+        for side in ["L", "R"] {
+            for (k, n) in [("T", "Thigh"), ("C", "Calf"), ("F", "Foot")] {
+                d[side + k] = bones.first { $0.name == "Bip001 \(side) \(n)" }
+            }
+        }
+        return d
+    }()
+
+    /// Something worn: hung where her bones are (moved with her when she is centred).
+    func wear(_ node: SCNNode) { rig.addChildNode(node) }
+
+    /// Her bare body's skin shown or not (under clothes; the head - face, eyes, teeth, brows, hair - stays).
+    func showSkin(_ on: Bool) {
+        for n in meshNodes {
+            guard let g = n.geometry else { continue }
+            for (i, m) in g.materials.enumerated() where m.name == "pc_a01_nk_body" || m.name == "hidden pc_a01_nk_body" {
+                if on, let keep = bareSkin { g.replaceMaterial(at: i, with: keep) }
+                if !on, m.name == "pc_a01_nk_body" {
+                    bareSkin = m
+                    let h = Materials.hidden()
+                    h.name = "hidden pc_a01_nk_body"
+                    g.replaceMaterial(at: i, with: h)
+                }
+            }
+        }
+    }
+    private var bareSkin: SCNMaterial?
+
     /// The table her poses lean on (in the clips' space, so it moves with her when she is centred); away in the stance.
     let table = Props.table()
 
@@ -170,7 +217,7 @@ final class Body {
                                        rotation: simd_slerp(x.rotation, y.rotation, k), scale: simd_mix(x.scale, y.scale, SIMD3(repeating: k)))
                 }
             }
-            if Stance.clipFeet { Stance.flatFeet(&pose, names: model.file.bones, feet: false) }
+            if Stance.clipFeet && flatFeet { Stance.flatFeet(&pose, names: model.file.bones, feet: false) }
         } else {
             pose = Stance.standing(bind: bindPose, names: model.file.bones, time: clock)
         }
@@ -186,13 +233,13 @@ final class Body {
         blink(&pose, dt)
         apply(pose)
         var lift = Stance.lift
-        if clip != nil, Stance.clipFeet { lift = settleFeet(&pose) }
+        if !flatFeet { lift = 0 } else if clip != nil, Stance.clipFeet { lift = settleFeet(&pose) }
         current = pose
         look()
         // she stays over the middle of the floor: the clips stand her where the room had her (at a table), the stance at the origin
         if let hips {
             let at = rig.simdConvertPosition(hips.simdWorldPosition, from: nil)
-            let want = SIMD3<Float>(-at.x, clip == nil || Stance.clipFeet ? lift : 0, -at.z)
+            let want = SIMD3<Float>(-at.x, lift, -at.z)
             let k = centred ? Float(min(dt * 3.0, 1.0)) : 1
             offset = simd_mix(offset, want, SIMD3(repeating: k))
             centred = true
@@ -315,7 +362,9 @@ enum Stance {
 
     /// Her feet were made for heels (the bind pose and the clips alike: the clips were made with her shoes on): the foot turned
     /// up flat at the ankle, the toes turned back down onto the floor, the body let down onto the heels (`lift`).
+    static var feetOn = true
     static func flatFeet(_ p: inout [BonePose], names: [String], feet: Bool = true) {
+        guard feetOn else { return }
         func turn(_ name: String, _ q: simd_quatf) {
             if let i = names.firstIndex(of: name) { p[i].rotation = p[i].rotation * q }
         }
