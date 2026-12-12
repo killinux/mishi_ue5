@@ -628,6 +628,16 @@ def step_materials(slice_data, room_materials, her, him):
                     if os.path.isfile(alt):
                         f = alt
                 game_tex.setdefault(tname, (f, role_of(slot)))
+    # hair cards' maps four times larger (Tools/hair_upscale.py -> Import/_local/hair_x4/<name>.png: the game's pictures, never
+    # in the repository), brought in as <name>_x4 beside the game's own: the "hair" switch's HairX4 (mishi_materials.build_hair)
+    hair_x4 = os.path.join(PROJECT, "Import", "_local", "hair_x4")
+    for name, d in defs.items():
+        if d["source"] == "unity" or mishi_materials.classify(name, d) != "hair":
+            continue
+        for slot, tname in d["textures"].items():
+            f = os.path.join(hair_x4, tname + ".png")
+            if os.path.isfile(f):
+                game_tex.setdefault(tname + "_x4", (f, role_of(slot)))
     textures, n1 = import_textures(room_tex, DST + "/Textures")
     gtextures, n2 = import_textures(game_tex, "/Game/Mishi/Characters/Textures", character=True)
     report["steps"]["textures"] = {"room": len(textures), "characters": len(gtextures), "imported": n1 + n2}

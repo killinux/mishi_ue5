@@ -42,6 +42,8 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 | `Tools/shots_<切片>.json` / `tour_<切片>.json` / `stills_<切片>.json` | 某个切片自己的三张表（有就用它，现在有 `a08_s01` 的） |
 | `Tools/sheet.py` / `tour_audio.py` | 检查图拼版 / 巡游片的音轨合成 |
 | `Tools/install_dlss.py` | 把 NVIDIA 的 DLSS 插件从它的 zip 装进本工程的 `Plugins/`（可选，见"画质选项"） |
+| `Tools/hair_upscale.py` | 头发发片贴图 AI 放大 4 倍 -> `Import/_local/hair_x4/`（本地，不进仓库；见"头发"） |
+| `Tools/make_sky_assets.py` | 动态天空的两个素材（云的材质实例、星空）：在开着的编辑器里跑；建关卡时也会建（见"动态天空"） |
 | `Tools/bench_table.py` / `shots_bench.json` | 各档画质的帧率：`ue.ps1 bench` 在**同一次运行**里轮流切换并计时；显卡被别的程序分走时也读得出可信的数（见"画质选项"） |
 | `Tools/still_noise.py` / `shots_noise.json` | 定住一个姿势连拍 N 帧，量画面自己的闪动和细节（比较抗锯齿 / 降噪方案用） |
 | `Tools/check_tracks.py` / `check_parents.py` | 体检：动作轨道里的阶梯、镜像骨骼、手腕错位（导入前，系统 Python）/ 丢了父级的材质实例（编辑器里跑） |
@@ -65,6 +67,7 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 | `AMishiPlayerController` | 鼠标键盘、Slate 面板；`-MishiShots` 检查图 / `-MishiTour` 逐帧录片 |
 | `SMishiHud` | 面板：切片有几个阶段就有几个按钮（蜜室是阶段 1-4，展示切片是带名字的动作）、自动、语音、男性显示 / 画法、音效、潮红、出汗、技能镜头、物理、特效、镜头预设、旁白 |
 | `FMishiSlice` | 读 slice.json |
+| `AMishiSky` | **动态天空**（战斗展示）：运行时生成天空大气、体积云、太阳 / 月亮、星空，替下场景自己的天空图和太阳，五个时段；见"动态天空" |
 
 ## 前提
 
@@ -798,6 +801,63 @@ python Tools\ue_remote.py Tools\import_slice.py a08_s01 level --style game    # 
 量出来（`Tools/measure_look.py`：画面亮度分位数、皮肤亮度；`Tools/ab_sheet.py` 把两个检查图文件夹拼成左右对比）：皮肤中位数基本不变（0.5–0.6），整幅画面中位数 0.49 → 0.36（a08），
 接近全黑的像素 3% → 6%（a08）、4% → 12%（蜜室全景）。`grade` 里的键就是引擎后期设置的名字，想加什么直接加。
 
+## 头发：放大贴图 + UE 头发着色（12-11 用户："1"）
+
+```powershell
+python Tools\hair_upscale.py --all                          # 每个角色的 *_hair_rgbx_Albedo + 共用的 MGA / 法线 -> Import\_local\hair_x4
+python Tools\ue_remote.py Tools\import_slice.py a08_s01 materials   # 导成 <名字>_x4，头发实例用上（每个切片各跑一次）
+```
+
+- **三档，运行时切换**（键 J / 面板"头发" / 机位表 `"hair": 2 | 1 | 0`）：2 = 放大贴图 + UE 的头发着色（默认），1 = 只放大贴图，
+  0 = 游戏原样（和改之前逐像素一样：平均差 0.12/255）。只有一个母材质 `M_Mishi_Hair`，它读 `MPC_Mishi` 的 `HairX4` / `HairModel`，
+  所以所有切片、衣柜里所有服装的头发一起切。
+- **放大**：ROE 所有角色的头发共用一套发束图集（`pc_common_hair_rgbx_MGA` / `_Normal` / `_Shift`），每人只有自己的颜色图，都是 512 px，
+  一缕头发一两个像素宽。ESRGAN（4x-UltraSharp，`E:\tools\upscale`）放大颜色；alpha 和 MGA 的每个通道也当灰度图过网络——
+  发丝边缘变清晰变细，普通缩放只会变糊；法线图只做 Lanczos（网络是用照片训练的，不能画法线）。放大后的细节是网络补的。
+- **着色**：母材质的着色模型是"From Material Expression"，一个 If 按 `HairModel` 选 Hair / Default Lit（逐像素，可以运行时切）。
+  UE 的头发模型把 Normal 输入当**发丝方向**（引擎注释："N is the vector parallel to hair pointing toward root"），这里是沿发片贴图
+  向下（`RootDirection` -1），再按游戏的 shift 噪声往外倾一点（每缕高光高低不同）；**Scatter（Metallic 引脚）= 1**：发片上的
+  漫反射只有它加权的 Kajiya-Kay 一项，低了背光处发黑——11-15 第一版因此没用头发模型；**Backlit** 接在 Make Material Attributes
+  的 `ClearCoat` 引脚上（就是 CustomData0，写 `CustomData0` 连不上）；发丝里的明暗（MGA.B）和发根放进 AmbientOcclusion
+  （`HairAO` 0.7，不然整头一样亮、没有层次）；颜色 ×0.85（头发模型的漫反射取颜色的平方根，偏亮）。数值在 `HAIR_LOOK`。
+- 对比图：`out\hair_samples\`（原版 / 新版，密室和阳光下各一组）。
+- 没覆盖：菲欧娜的头发（她的材质是自己的 ROE/Environment 类，不是游戏的头发材质）。
+
+## 动态天空（`AMishiSky`，12-12 用户："6"）
+
+战斗展示的天空原来是把游戏天空盒烘成的一张图（`mishi_sky.py`）。现在可以换成 UE 自己的物理天空，五档（键 T / 面板"天空" /
+机位表 `"sky": 0-4` / 控制台 `MishiSky N`）：**0 原版 → 1 清晨 → 2 正午 → 3 黄昏 → 4 夜晚**。
+
+- 运行时生成，不改任何关卡：`SkyAtmosphere`（瑞利 / 米氏散射：正午蓝、低太阳红、地平线的雾；行星顶在她脚下 2 km，往栏杆外看下去
+  是 2 km 的空气，像远处的海）、`VolumetricCloud`（引擎自带的 `m_SimpleVolumetricCloud`，积云在她上方 0.8 - 2.3 km）、太阳和月亮
+  （大气光 0 / 1：低太阳被大气自己染红、变暗）、星空（18 km 的球，叠加混合，材质里抵消曝光）。
+- **场景原来的天空球和太阳在组件层面隐藏**（`SetHiddenInGame`）——换场地和"只看人"隐藏的是整个 Actor、关的是组件的 Visibility，
+  三者互不覆盖。雾、天光、后期曝光改过的值都记下，切回 0 原样还原（检查：天空区域平均差 1.9/255）。换场地后新场地的天空和太阳
+  同样被替下（`PlayerTick` → `Refresh`）。
+- 数值表 `Times`（`MishiSky.cpp`）：太阳以场景原来那个太阳为基准（它的照度、方位、角大小、光照通道——每个展示切片调好的）；
+  曝光 清晨 +1.2 / 正午 0 / 黄昏 +1.2 / 夜晚 +3.5；跟镜头的补光按 2^-曝光 降下来（否则夜里像打闪光灯）；`SkyLuminanceFactor` 2.5
+  （5.5 lux 的太阳下物理天空比原来的天空图暗 2.5 倍，正午是深蓝）；云量 `Cloud_GlobalCoverage` 0（-0.2 只有地平线几缕，
+  0.05 发灰，0.15 阴天）；雾密度 ×0.4、颜色交给大气。
+- 调参（机位表 `cmd`，不用重编译）：`MishiSkyClouds 底km 厚km 云量 密度`、`MishiSkyFog 密度倍数 衰减 最大不透明度`（-99 = 不变）。
+- 素材：`python Tools\ue_remote.py Tools\make_sky_assets.py`（建关卡时也会建）-> `/Game/Mishi/Sky/MI_Mishi_Clouds`、`M_Mishi_Stars`。
+- 样张：`out\sky_samples\`（五个时段 × 全身 / 低角度 / 脸；换场地和还原；面板）。
+- 坑：第一版想做"屋顶下面的云海"，可屋顶几乎挡住所有往下的视线，一张图里都看不到，改成头顶的积云。雾的 height falloff 越大越往下浓
+  （改成 0.2 时栏杆外一片深蓝，后来发现那其实是 2 km 下的地面，雾没关系）。夜晚曝光 +3.5，技能特效和光环也亮 11 倍。
+
+## 拍照（键 P，12-12 用户："2"）
+
+- 按 P（或面板"拍照"）：画面定住，路径追踪每个像素 256 个采样（真实的柔和阴影、皮肤透光、景深），降噪一次，存到
+  `图片\Mishi\<场景>_<日期>_<时间>.png`。拍的时候按钮显示进度，再按 P 或 Esc 取消。1080p 大约十几秒到几十秒。
+  更细：控制台 `MishiPhoto 1024`。
+- **窗口多大照片多大**：路径追踪没有高分辨率截图，换分辨率会从 1 个采样重来。要大图就全屏（或用出图脚本 `ue.ps1 stills` 离屏出 4K）。
+- 和出图脚本的路径追踪定格用同一套开关（`PathTraceOn` / `PathTraceOff`：DLSS 保持开、渲染比例拉回 100%、NGX 网络不销毁、
+  特效连同它们的灯关掉）；另外拍照时把光追管线改成**阻塞编译**（`r.RayTracing.NonBlockingPipelineCreation 0`，拍完还原）——
+  默认后台编译，没编完的材质先画成黑色，第一张照片会有黑块。代价：第一次拍可能要等着色器编译。
+- 动态天空下拍照：路径追踪里的天空大气和云不是体积计算（`r.PathTracing.EnableReferenceAtmosphere` 跟后期设置，没开），背景和
+  环境光来自天光的实时捕获，云是柔的。
+- 测试钩子：`-MishiAt=6:MishiSky+3;12:MishiPhoto+128 -MishiPhotoQuit`（第几秒执行哪条控制台命令，"+" 代替空格；照片存完退出）。
+  机位表运行时不能拍照（两套定格会互相打架）。
+
 ## 画质选项：TSR / DLSS（可选插件）
 
 装了 NVIDIA 的 DLSS 插件、显卡也支持时，**启动就是 DLSS**（用户 11-22："打开默认就是dlss"）—— DLAA 档：原生分辨率，只用它做抗锯齿，
@@ -906,6 +966,9 @@ a08_s01 展示动作、RTX 4090 Laptop、硬件光追 Lumen（帧/秒）：
 | N | **皮肤：v0.2 → v0.1 → 原版**（面板上的"皮肤"按钮同样）—— 当场对比新旧皮肤 |
 | O | 只看人：藏起场地 / 房间，身后换成灰色摄影棚 |
 | L | 战斗展示换场地：原场地 → 2024 周年庆 → 2026 周年庆 → 宫殿舞厅 → 废墟竞技场 → 白色花园（面板"场地"按钮同样） |
+| J | **头发：v2 → v1 → 原版**（面板"头发"按钮同样）—— v2 放大贴图 + UE 头发着色，v1 只放大贴图 |
+| T | **天空**（战斗展示）：原版 → 清晨 → 正午 → 黄昏 → 夜晚（面板"天空"按钮同样） |
+| P | **拍照**：路径追踪 256 采样，存到 `图片\Mishi\`；拍的时候再按 P 或 Esc 取消（面板"拍照"按钮同样） |
 | H | 面板显示 / 隐藏 |
 | 面板（展示切片） | 技能镜头、物理（弹簧）、特效、**光环**（战斗 → 常开 → 关）；装了 DLSS 插件还有画质、光线重建 |
 

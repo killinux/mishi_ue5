@@ -116,6 +116,12 @@ public:
 	 *  materials say.  The skin materials read it from MPC_Mishi (SkinBaked, SkinRelief). */
 	int32 SkinVersion = 2;
 
+	/** Which hair is shown (key J, the panel's button, a shot's "hair"; user 12-11: "1" - the hair): 2 the maps four times
+	 *  larger under Unreal's own hair shading (Marschner's lobes: a white highlight, a coloured second one, light through
+	 *  the strands from behind), 1 the larger maps alone, 0 the game's 512 px maps as the first port had them.  One material
+	 *  for every hair reads it from MPC_Mishi (HairX4, HairModel). */
+	int32 HairVersion = 2;
+
 	/** A fill that goes with the camera and lights the bodies alone (lux; 0: none) - a showcase under one sun: her poses face
 	 *  every way, and what faces away from the sun would be left to the sky.  Tools/mishi_look.py sets it (LOOK "camera_fill"). */
 	UPROPERTY(EditAnywhere, Category = "Mishi")

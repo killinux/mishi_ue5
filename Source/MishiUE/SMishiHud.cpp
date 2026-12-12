@@ -3,6 +3,7 @@
 #include "MishiCouple.h"
 #include "MishiMenu.h"
 #include "MishiPlayerController.h"
+#include "MishiSky.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -174,6 +175,16 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
+		// "tou fa: v2 / v1 / yuan ban" - which hair is shown (key J): larger maps under Unreal's hair shading, the larger maps
+		// alone, the game's own
+		Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
+				const int32 V = C ? C->HairVersion : 2;
+				return V >= 2 ? MISHI_TEXT("\u5934\u53D1\uFF1Av2") : V == 1 ? MISHI_TEXT("\u5934\u53D1\uFF1Av1") : MISHI_TEXT("\u5934\u53D1\uFF1A\u539F\u7248"); }),
+			[this]() { if (AMishiCouple* C = Couple()) C->HairVersion = (C->HairVersion + 2) % 3; },
+			[this]() { const AMishiCouple* C = Couple(); return C && C->HairVersion >= 2; }, 104.f)
+	];
+	Bar->AddSlot().Padding(3.f)
+	[
 		// "te xie: guan / lian / xiong" - a close-up (key F): the orbit rides on her face or her chest and the wheel goes in
 		// closer than the game's own orbit lets it
 		Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCameraPawn* Cam = Owner.IsValid() ? Owner->GetCam() : nullptr;
@@ -244,6 +255,26 @@ void SMishiHud::Construct(const FArguments& InArgs)
 				}),
 				[this]() { if (Owner.IsValid()) Owner->SetStage(Owner->GetStage() + 1); },
 				[this]() { return Owner.IsValid() && Owner->GetStage() > 0; }, 150.f)
+		]
+	];
+	Bar->AddSlot().Padding(3.f)
+	[
+		// "pai zhao" - a path-traced photo of the view (key P) into Pictures/Mishi; while it works the button counts the samples
+		Button(TAttribute<FText>::CreateLambda([this]() { return FText::FromString(Owner.IsValid() ? Owner->PhotoLabel() : FString(TEXT("拍照"))); }),
+			[this]() { if (Owner.IsValid()) Owner->TakePhoto(); },
+			[this]() { return Owner.IsValid() && Owner->IsTakingPhoto(); }, 150.f)
+	];
+	Bar->AddSlot().Padding(3.f)
+	[
+		SNew(SBox).Visibility(ShowcaseOnly)
+		[
+			// "tian kong: ..." - the sky (key T): the scene's own, then Unreal's own at dawn, noon, dusk, night
+			Button(TAttribute<FText>::CreateLambda([this]()
+				{
+					return FText::FromString(FString(TEXT("天空：")) + AMishiSky::ModeLabel(Owner.IsValid() ? Owner->GetSky() : 0));
+				}),
+				[this]() { if (Owner.IsValid()) Owner->SetSky(Owner->GetSky() + 1); },
+				[this]() { return Owner.IsValid() && Owner->GetSky() > 0; }, 120.f)
 		]
 	];
 	Bar->AddSlot().Padding(3.f)

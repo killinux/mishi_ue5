@@ -506,6 +506,92 @@ def ensure_studio_material(masters_folder, rebuild=False):
     return mat
 
 
+SKY_FOLDER = "/Game/Mishi/Sky"
+
+
+def ensure_sky_assets(rebuild=False):
+    """What AMishiSky (the dynamic sky over a battle stage, user 12-11: "6") loads by path - /Game/Mishi is always cooked
+    (Config/DefaultGame.ini), and what these point to in /Engine goes along with them:
+      MI_Mishi_Clouds  an instance of the engine's own volumetric cloud material (m_SimpleVolumetricCloud_Inst: its noise
+                       volumes, height profile and weather pattern); AMishiSky sets Cloud_GlobalCoverage per time of day
+      M_Mishi_Stars    the engine's star picture (T_Sky_Stars) by the direction each pixel looks in - no pinching at the
+                       poles of a sphere's UVs - fading to nothing at the horizon; unlit, additive (the atmosphere is drawn
+                       behind the dome, the stars on top); x the inverse of the exposure, so "Brightness" is what the screen
+                       shows at any exposure (the night's is 3.5 stops up)"""
+    out = {}
+    path = SKY_FOLDER + "/MI_Mishi_Clouds"
+    if eal.does_asset_exist(path) and not rebuild:
+        out["clouds"] = unreal.load_asset(path)
+    else:
+        parent = unreal.load_asset("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst")
+        mi = unreal.load_asset(path) if eal.does_asset_exist(path) else asset_tools.create_asset(
+            "MI_Mishi_Clouds", SKY_FOLDER, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel.set_material_instance_parent(mi, parent)
+        mel.update_material_instance(mi)
+        eal.save_loaded_asset(mi)
+        out["clouds"] = mi
+        log("sky: MI_Mishi_Clouds (parent %s)" % (parent.get_path_name() if parent else "MISSING"))
+    path = SKY_FOLDER + "/M_Mishi_Stars"
+    if eal.does_asset_exist(path) and not rebuild:
+        out["stars"] = unreal.load_asset(path)
+        return out
+    if eal.does_asset_exist(path):
+        eal.delete_asset(path)
+    mat = asset_tools.create_asset("M_Mishi_Stars", SKY_FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
+    mat.set_editor_property("two_sided", True)
+
+    def custom(code, names, out_type, x, y, desc):
+        n = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, x, y)
+        n.set_editor_property("code", code)
+        n.set_editor_property("output_type", out_type)
+        n.set_editor_property("description", desc)
+        ins = []
+        for name in names:
+            ci = unreal.CustomInput()
+            ci.set_editor_property("input_name", name)
+            ins.append(ci)
+        n.set_editor_property("inputs", ins)
+        return n
+
+    cam = mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS, -1300, 0)
+    tile = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -1300, 150)
+    tile.set_editor_property("parameter_name", "Tiling")
+    tile.set_editor_property("default_value", 6.0)
+    uv = custom("""
+float3 d = normalize(-ToCamera);
+float u = atan2(d.y, d.x) / 6.2831853 + 0.5;
+float v = acos(clamp(d.z, -1.0, 1.0)) / 3.1415927;
+return float2(u * Tiling, v * Tiling * 0.5);
+""", ("ToCamera", "Tiling"), unreal.CustomMaterialOutputType.CMOT_FLOAT2, -1000, 0, "sky direction -> uv")
+    mel.connect_material_expressions(cam, "", uv, "ToCamera")
+    mel.connect_material_expressions(tile, "", uv, "Tiling")
+    tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -750, 0)
+    tex.set_editor_property("texture", unreal.load_asset("/Engine/EngineSky/T_Sky_Stars"))
+    mel.connect_material_expressions(uv, "", tex, "UVs")
+    bright = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -750, 250)
+    bright.set_editor_property("parameter_name", "Brightness")
+    bright.set_editor_property("default_value", 1.0)
+    shade = custom("""
+float3 d = normalize(-ToCamera);
+return Stars * Brightness * saturate(d.z * 3.0);
+""", ("Stars", "ToCamera", "Brightness"), unreal.CustomMaterialOutputType.CMOT_FLOAT3, -450, 0, "stars, fading at the horizon")
+    mel.connect_material_expressions(tex, "RGB", shade, "Stars")
+    mel.connect_material_expressions(cam, "", shade, "ToCamera")
+    mel.connect_material_expressions(bright, "", shade, "Brightness")
+    inv = mel.create_material_expression(mat, unreal.MaterialExpressionEyeAdaptationInverse, -450, 250)
+    mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, 100)
+    mel.connect_material_expressions(shade, "", mul, "A")
+    mel.connect_material_expressions(inv, "", mul, "B")
+    mel.connect_material_property(mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+    out["stars"] = mat
+    log("sky: M_Mishi_Stars")
+    return out
+
+
 def import_sky_map(path, folder, warn):
     """The 16-bit long-lat picture as a linear HDR texture, no mips to pick wrongly at the seam."""
     name = "T_Sky_" + os.path.splitext(os.path.basename(path))[0]
@@ -569,6 +655,7 @@ def place_environment(eas, slice_data, materials_folder, slice_folder, warn, sou
     eal.save_loaded_asset(mi)
     sc.set_material(0, mi)
     ensure_studio_material(materials_folder)       # (what the game puts behind the people when the scene is hidden)
+    ensure_sky_assets()                            # (the dynamic sky's clouds and stars: AMishiSky, key T)
     light = spawn(eas, unreal.SkyLight, unreal.Vector(0, 0, 300), unreal.Rotator(0, 0, 0), "SkyLight", "Mishi/Sky")
     lc = light.get_component_by_class(unreal.SkyLightComponent)
     lc.set_mobility(unreal.ComponentMobility.MOVABLE)

@@ -161,6 +161,8 @@ void AMishiCouple::StepSkin(float DeltaSeconds)
 		UKismetMaterialLibrary::SetScalarParameterValue(this, SkinCollection, TEXT("Flush"), Flush);
 		UKismetMaterialLibrary::SetScalarParameterValue(this, SkinCollection, TEXT("SkinBaked"), SkinVersion >= 2 ? 1.f : 0.f);
 		UKismetMaterialLibrary::SetScalarParameterValue(this, SkinCollection, TEXT("SkinRelief"), SkinVersion >= 1 ? 1.f : 0.f);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, SkinCollection, TEXT("HairX4"), HairVersion >= 1 ? 1.f : 0.f);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, SkinCollection, TEXT("HairModel"), HairVersion >= 2 ? 1.f : 0.f);
 	}
 }
 

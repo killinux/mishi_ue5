@@ -25,7 +25,7 @@ import os
 
 import unreal
 
-VERSION = 22                    # 22: hair SheenColor (11-29)
+VERSION = 25                    # 25: hair - four-times-larger maps and Unreal's hair shading, on the "hair" switch (12-11)
 MATS = "/Game/Mishi/Materials"
 
 mel = unreal.MaterialEditingLibrary
@@ -189,13 +189,14 @@ TILED_UV = "return UV * Tiling.xy + Tiling.zw;"
 
 
 # ---------------------------------------------------------------------------------------------------------------- shared assets
-MPC_SCALARS = (("Wet", 0.0), ("Flush", 0.0), ("SkinBaked", 1.0), ("SkinRelief", 1.0))
+MPC_SCALARS = (("Wet", 0.0), ("Flush", 0.0), ("SkinBaked", 1.0), ("SkinRelief", 1.0), ("HairX4", 1.0), ("HairModel", 1.0))
 
 
 def ensure_mpc():
     """MPC_Mishi: what the couple drives through the scene - Wet (sweat), Flush (blush) - and which skin is shown (the
     game's "skin" switch, AMishiCouple::SkinVersion): SkinBaked 1 = with a skin pack's baked maps where a material has them,
-    SkinRelief 1 = with the tiled relief and the beads (0: the game's own detail map, no beads) - 1 / 1 is the newest."""
+    SkinRelief 1 = with the tiled relief and the beads (0: the game's own detail map, no beads) - 1 / 1 is the newest.
+    The hair's switch (AMishiCouple::HairVersion): HairX4 1 = the maps four times larger, HairModel 1 = Unreal's hair shading."""
     path = MATS + "/MPC_Mishi"
     if eal.does_asset_exist(path):
         mpc = unreal.load_asset(path)
@@ -574,41 +575,91 @@ HAIR_LOOK = {
     "anisotropy": -0.7,
     "shift": 0.0,                   # the band slid along the strands (the normal leant along them; + towards the tips)
     "shift_noise": 1.0,             # how far each strand's own noise (the game's _ShiftNoiseMap) slides it: a ragged band, not a ruled one
+    # Unreal's hair shading (the "hair" switch's newest look, MPC_Mishi HairModel 1; user 12-11: "1"): Marschner's three
+    # lobes - a white highlight off the fibre's surface (R), the light through it when it is behind (TT), a coloured second
+    # highlight (TRT) - and a Kajiya-Kay diffuse weighted by Scatter.  On cards there is no other diffuse: Scatter low left
+    # the back of a head black in a room lit by one window (why the first hair, 11-15, took Default Lit instead).
+    "model_roughness": 0.35,        # the lobes' width along the fibre (Unreal's hair: 0.3 - 0.5 look like hair)
+    "scatter": 1.0,                 # the diffuse share (Metallic pin): 1 = all of it
+    "backlit": 0.6,                 # how much light comes through a card lit from behind (CustomData0 pin): 1 = all of TT
+    "fibre_tilt": 0.35,             # the shift noise leans the fibre off the card this much: each strand's highlight its own height
+    "root": -1.0,                   # which way along the cards' texture the roots lie (the fibre "points toward the root")
+    # depth: the hair model lights a head of cards evenly (its ambient light is one sample of the lobes, the same in every
+    # layer): the strand map's shade (MGA.B) and the roots are put into ambient occlusion, so the inner layers and the
+    # partings go darker in what falls on them from the room while the highlights stay
+    "model_ao": 0.7,                # how deep the strand shade goes into the ambient light (0 none, 1 all of it)
+    "model_gain": 0.85,             # the fibre's colour against the game's (the diffuse takes the colour's square root: lighter)
 }
 
 
-def build_hair(d):
-    """Hair cards.  Default Lit with anisotropy along the strands rather than the Hair model: on cards the Hair model goes
-    near black wherever no light falls straight on it (the back of her head in a room lit by one window), while the game's own
-    hair is a diffuse base under two strand highlights - which is what an anisotropic highlight over a lit base gives."""
-    g = Graph("M_Mishi_Hair", blend=unreal.BlendMode.BLEND_MASKED, two_sided=True)
+def build_hair(d, mpc):
+    """Hair cards, in the looks of the "hair" switch (AMishiCouple::HairVersion -> MPC_Mishi), all in one material so every
+    hair of every slice and outfit follows the switch at once:
+      HairX4 0 / 1     the game's 512 px maps / copies four times larger (Tools/hair_upscale.py: the strands' edges crisp and
+                       thin; a material without copies keeps its own maps)
+      HairModel 0 / 1  Default Lit with a highlight drawn out across the strands (anisotropy; the first hair, 11-15) / Unreal's
+                       hair shading (Marschner's lobes; the shading model is picked per pixel: From Material Expression + If)
+    The first hair took Default Lit because on cards the Hair model went near black wherever no light fell straight on it -
+    there is no diffuse on hair but the Kajiya-Kay term its Scatter (the Metallic pin) weighs: HAIR_LOOK "scatter" 1."""
+    g = Graph("M_Mishi_Hair", shading=unreal.MaterialShadingModel.MSM_FROM_MATERIAL_EXPRESSION,
+              blend=unreal.BlendMode.BLEND_MASKED, two_sided=True)
     setp(g.mat, "dithered_lod_transition", False)
     uv = g.uv()
-    base = g.tex("BaseMap", d["white"], S.SAMPLERTYPE_COLOR, (uv, ""))
+    x4 = g.collection(mpc, "HairX4")
+    model = g.collection(mpc, "HairModel")
+    base0 = g.tex("BaseMap", d["white"], S.SAMPLERTYPE_COLOR, (uv, ""))
+    base1 = g.tex("BaseMapX4", d["white"], S.SAMPLERTYPE_COLOR, (uv, ""))
+    base = g.custom("return lerp(A, B, X4);", [("A", base0, "RGBA"), ("B", base1, "RGBA"), ("X4", x4, "")], F4,
+                    desc="colour: the game's / x4", x=-1250)
+    mga0 = g.tex("StrandMap", d["mask"], S.SAMPLERTYPE_MASKS, (uv, ""))
+    mga1 = g.tex("StrandMapX4", d["mask"], S.SAMPLERTYPE_MASKS, (uv, ""))
+    mga = g.custom("return lerp(A, B, X4);", [("A", mga0, "RGB"), ("B", mga1, "RGB"), ("X4", x4, "")], F3,
+                   desc="strands: the game's / x4", x=-1250)
     tint = g.vector("BaseColor", (1, 1, 1, 1))
     sheen = g.vector("SheenColor", (0, 0, 0, 0))
-    mga = g.tex("StrandMap", d["mask"], S.SAMPLERTYPE_MASKS, (uv, ""))
     occ = g.scalar("OcclusionStrength", 0.3)
     root = g.scalar("RootDarkening", 0.2)
     col = g.custom("""
 // MGA.B: each strand's shade inside its lock; the roots (bottom of the cards' texture) a little deeper, as hair is at the scalp
 float shade = lerp(1.0, Mga.b, Occ);
 float rootward = saturate((UV.y - 0.55) / 0.4);
-float3 albedo = Base * Tint * shade * (1.0 - Root * rootward);
-// The game's hair is lit through two broad Kajiya-Kay lobes tinted with its specular colours and weighted 0.5 x (1 - albedo):
-// dark hair shines MORE.  For dark hair that is most of its colour (Rouffe's g08: albedo 0.09, red, against 0.20 as the game's
-// own portrait of her shows it).  Unreal's lit hair has no such lobe: its mean over the strand's angles is taken into the
-// colour (SheenColor, from the game's numbers - hair_sheen(); black = none)
-return albedo + 0.5 * (1.0 - albedo) * Sheen * shade;
-""", [("Base", base, "RGB"), ("Tint", tint, ""), ("Mga", mga, "RGB"), ("Occ", occ, ""), ("Root", root, ""), ("UV", uv, ""),
-      ("Sheen", sheen, "RGB")], F3, desc="hair colour")
+float3 albedo = Base.rgb * Tint * shade * (1.0 - Root * rootward);
+// Default Lit: the game's hair is lit through two broad Kajiya-Kay lobes tinted with its specular colours and weighted
+// 0.5 x (1 - albedo): dark hair shines MORE.  For dark hair that is most of its colour (Rouffe's g08: albedo 0.09, red, against
+// 0.20 as the game's own portrait of her shows it).  Unreal's lit hair has no such lobe: its mean over the strand's angles is
+// taken into the colour (SheenColor, from the game's numbers - hair_sheen(); black = none).
+// The hair model: the fibre's own colour - its lobes make the shine (its diffuse takes the colour's square root: Gain)
+return Model > 0.5 ? albedo * Gain : albedo + 0.5 * (1.0 - albedo) * Sheen * shade;
+""", [("Base", base, ""), ("Tint", tint, ""), ("Mga", mga, ""), ("Occ", occ, ""), ("Root", root, ""), ("UV", uv, ""),
+      ("Sheen", sheen, "RGB"), ("Model", model, ""), ("Gain", g.scalar("FibreGain", HAIR_LOOK["model_gain"]), "")], F3,
+                   desc="hair colour")
     g.out(col, "", "BaseColor")
+    # the hair model's depth (HAIR_LOOK "model_ao"): the strand shade and the roots as ambient occlusion; Default Lit as it was
+    ao = g.custom("""
+float rootward = saturate((UV.y - 0.55) / 0.4);
+float depth = Mga.b * (1.0 - 0.5 * rootward);
+return Model > 0.5 ? lerp(1.0, depth, Ao) : 1.0;
+""", [("Mga", mga, ""), ("UV", uv, ""), ("Ao", g.scalar("HairAO", HAIR_LOOK["model_ao"]), ""), ("Model", model, "")], F1,
+                  desc="hair depth (ambient occlusion)", x=-700)
+    g.out(ao, "", "AmbientOcclusion")
     g.out(g.scalar("SpecularLevel", HAIR_LOOK["specular"]), "", "Specular")
-    g.out(g.scalar("Roughness", HAIR_LOOK["roughness"]), "", "Roughness")
-    # the strands run up the cards' texture: the highlight is drawn out across them (HAIR_LOOK "anisotropy")
-    g.out(g.scalar("Anisotropy", HAIR_LOOK["anisotropy"]), "", "Anisotropy")
+    rough_lit = g.scalar("Roughness", HAIR_LOOK["roughness"])
+    rough_hair = g.scalar("HairRoughness", HAIR_LOOK["model_roughness"])
+    g.out(g.custom("return Model > 0.5 ? H : L;", [("L", rough_lit, ""), ("H", rough_hair, ""), ("Model", model, "")], F1,
+                   desc="roughness", x=-700), "", "Roughness")
+    # Default Lit: the strands run up the cards' texture, the highlight is drawn out across them (HAIR_LOOK "anisotropy")
+    aniso = g.scalar("Anisotropy", HAIR_LOOK["anisotropy"])
+    g.out(g.custom("return Model > 0.5 ? 0.0 : A;", [("A", aniso, ""), ("Model", model, "")], F1, desc="anisotropy", x=-700),
+          "", "Anisotropy")
     g.out(g.vector("StrandDirection", (0.0, 1.0, 0.0, 0.0)), "", "Tangent")
-    normal = g.tex("NormalMap", d["flat"], S.SAMPLERTYPE_NORMAL, (uv, ""))
+    # the hair model: its diffuse (Kajiya-Kay, weighted by Scatter = the Metallic pin) and the light through a card from behind
+    scatter = g.scalar("Scatter", HAIR_LOOK["scatter"])
+    g.out(g.custom("return Model > 0.5 ? S : 0.0;", [("S", scatter, ""), ("Model", model, "")], F1, desc="scatter (Metallic pin)",
+                   x=-700), "", "Metallic")
+    # (the hair model's Backlit is custom data 0 - on Make Material Attributes the pin is still called ClearCoat)
+    g.out(g.scalar("Backlit", HAIR_LOOK["backlit"]), "", "ClearCoat")
+    normal0 = g.tex("NormalMap", d["flat"], S.SAMPLERTYPE_NORMAL, (uv, ""))
+    normal1 = g.tex("NormalMapX4", d["flat"], S.SAMPLERTYPE_NORMAL, (uv, ""))
     bump = g.scalar("BumpScale", 1.0)
     # the game's shift noise (streaks along the strands, 0.5 = none): each strand's band a little higher or lower than its neighbour's
     shift_tiling = g.vector("ShiftTiling", (1.0, 1.0, 0.0, 0.0))
@@ -616,24 +667,46 @@ return albedo + 0.5 * (1.0 - albedo) * Sheen * shade;
     shift_map = g.tex("ShiftMap", d["grey"], S.SAMPLERTYPE_MASKS, (suv, ""))
     shift = g.scalar("Shift", 0.0)
     shift_noise = g.scalar("ShiftNoise", 0.0)
+    tilt = g.scalar("FibreTilt", HAIR_LOOK["fibre_tilt"])
+    root_dir = g.scalar("RootDirection", HAIR_LOOK["root"])
     g.out(g.custom("""
+float3 N = lerp(N0, N1, X4);
 float3 n = normalize(float3(N.xy * Scale, N.z));
-// a normal leant along the strand (the texture's v) slides the highlight along it
+// Default Lit: a normal leant along the strand (the texture's v) slides the highlight along it
 n.y += Shift + (Noise - 0.5) * 2.0 * NoiseStrength;
-return normalize(n);
-""", [("N", normal, "RGB"), ("Scale", bump, ""), ("Noise", shift_map, "R"), ("Shift", shift, ""), ("NoiseStrength", shift_noise, "")],
-                   F3, desc="strand normal"), "", "Normal")
+// the hair model reads this pin as the fibre, pointing toward the root (down the cards' texture); the shift noise leans it
+// off the card, so each strand's highlight sits a little higher or lower than its neighbour's
+float3 fibre = normalize(float3(0.0, RootDir, (Shift + (Noise - 0.5) * 2.0 * NoiseStrength) * Tilt));
+return Model > 0.5 ? fibre : normalize(n);
+""", [("N0", normal0, "RGB"), ("N1", normal1, "RGB"), ("X4", x4, ""), ("Scale", bump, ""), ("Noise", shift_map, "R"),
+      ("Shift", shift, ""), ("NoiseStrength", shift_noise, ""), ("Tilt", tilt, ""), ("RootDir", root_dir, ""), ("Model", model, "")],
+                   F3, desc="strand normal / fibre"), "", "Normal")
+    # which shading, per pixel: the If picks a ShadingModel node by the switch (the material is From Material Expression)
+    sm_hair = g.node(unreal.MaterialExpressionShadingModel, -700)
+    setp(sm_hair, "shading_model", unreal.MaterialShadingModel.MSM_HAIR)
+    sm_lit = g.node(unreal.MaterialExpressionShadingModel, -700)
+    setp(sm_lit, "shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    pick = g.node(unreal.MaterialExpressionIf, -450)
+    half = g.const(0.5, -700)
+    wired = [mel.connect_material_expressions(model, "", pick, "A"), mel.connect_material_expressions(half, "", pick, "B")]
+    for src, pins in ((sm_hair, ("A > B", "A>B", "AGreaterThanB")), (sm_lit, ("A == B", "A=B", "A==B", "AEqualsB")),
+                      (sm_lit, ("A < B", "A<B", "ALessThanB"))):
+        wired.append(any(mel.connect_material_expressions(src, "", pick, p) for p in pins))
+    if not all(wired):
+        unreal.log_warning("[MISHI] M_Mishi_Hair: the shading model's If did not wire up (%s)" % wired)
+    g.out(pick, "", "ShadingModel")
     # soft edges: a temporal dither of the alpha (TSR resolves it); the shadow pass takes a plain cut so shadows do not crawl
     cutoff = g.scalar("Cutoff", 0.5)
     alpha_gain = g.scalar("AlphaGain", 1.35)
-    alpha = g.custom("return saturate(A * Tint * Gain);", [("A", base, "A"), ("Tint", tint, "A"), ("Gain", alpha_gain, "")], F1, desc="alpha", x=-1100)
+    alpha = g.custom("return saturate(Base.a * Tint * Gain);", [("Base", base, ""), ("Tint", tint, "A"), ("Gain", alpha_gain, "")],
+                     F1, desc="alpha", x=-1100)
     dither = g.custom("""
 // each frame keeps a pixel when its alpha beats an interleaved-gradient noise that moves with the frame (against the clip value 1/3)
 float n = InterleavedGradientNoise(Parameters.SvPosition.xy, ResolvedView.StateFrameIndexMod8);
 return A - n + 0.3333;
 """, [("A", alpha, "")], F1, desc="temporal dither", x=-700)
     core = g.scalar("ShadowCore", 0.95)
-    hard = g.custom("return (A > Cut && Mga.g >= Core) ? 1.0 : 0.0;", [("A", alpha, ""), ("Cut", cutoff, ""), ("Mga", mga, "RGB"), ("Core", core, "")],
+    hard = g.custom("return (A > Cut && Mga.g >= Core) ? 1.0 : 0.0;", [("A", alpha, ""), ("Cut", cutoff, ""), ("Mga", mga, ""), ("Core", core, "")],
                     F1, desc="shadow: solid core only", x=-700)
     switch = g.node(unreal.MaterialExpressionShadowReplace, -450)
     mel.connect_material_expressions(dither, "", switch, "Default")
@@ -830,7 +903,7 @@ def build_masters(defaults, force=False):
         log("building the master materials (version %s -> %d, missing %d)" % (have or "none", VERSION, len(missing)))
         build_skin(defaults, mpc, profile)
         build_eye(defaults)
-        build_hair(defaults)
+        build_hair(defaults, mpc)
         build_lash(defaults)
         build_tears(defaults)
         build_armor(defaults)
@@ -1026,6 +1099,20 @@ def make_instance(name, d, lookup, masters, folder):
         tex("BaseMap", "_BaseMap")
         tex("StrandMap", "_OcclusionMaskMap")
         tex("NormalMap", "_BumpMap")
+        # the copies four times larger (Tools/hair_upscale.py, brought in as <name>_x4) for the "hair" switch's HairX4; the
+        # game's own maps where there are none, so the switch shows this hair as it was
+        for param, slot in (("BaseMapX4", "_BaseMap"), ("StrandMapX4", "_OcclusionMaskMap"), ("NormalMapX4", "_BumpMap")):
+            own = textures.get(slot)
+            t = (lookup.get(own + "_x4") or lookup.get(own)) if own else None
+            if t is not None:
+                mel.set_material_instance_texture_parameter_value(mi, param, t)
+        scalar("HairRoughness", HAIR_LOOK["model_roughness"])
+        scalar("Scatter", HAIR_LOOK["scatter"])
+        scalar("Backlit", HAIR_LOOK["backlit"])
+        scalar("FibreTilt", HAIR_LOOK["fibre_tilt"])
+        scalar("RootDirection", HAIR_LOOK["root"])
+        scalar("HairAO", HAIR_LOOK["model_ao"])
+        scalar("FibreGain", HAIR_LOOK["model_gain"])
         vector("BaseColor", linear_rgba(base_color))
         vector("SheenColor", tuple(hair_sheen(c, f)) + (1.0,))
         scalar("OcclusionStrength", f.get("_OcclusionStrength", 0.3))

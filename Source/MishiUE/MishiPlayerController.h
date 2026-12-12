@@ -60,6 +60,33 @@ public:
 	UFUNCTION(Exec)
 	void MishiStage(int32 Index = 1) { SetStage(Index); }
 
+	/** A sky of Unreal's own over a battle stage (user 12-11: "6" - 动态天空; panel 天空, key T): 0 the scene's own, 1 dawn,
+	    2 noon, 3 dusk, 4 night - AMishiSky (an atmosphere, volumetric clouds, the sun or the moon and stars). */
+	void SetSky(int32 Mode);
+	int32 GetSky() const;
+	/** The same from the console or a shot list's "cmd": MishiSky 0 .. 4. */
+	UFUNCTION(Exec)
+	void MishiSky(int32 Mode = 2) { SetSky(Mode); }
+	/** Tuning the clouds from the console or a shot's "cmd": layer bottom and height (km above the planet's top, 2 km below
+	    her), the cloud material's coverage and density (below -9: as it is). */
+	UFUNCTION(Exec)
+	void MishiSkyClouds(float BottomKm = -99.f, float HeightKm = -99.f, float Coverage = -99.f, float Density = -99.f);
+	/** ... and the stage's height fog under a sky of ours: density x, height falloff (below 0: its own), max opacity. */
+	UFUNCTION(Exec)
+	void MishiSkyFog(float DensityScale = -99.f, float Falloff = -99.f, float MaxOpacity = -99.f);
+
+	/** A photo of what is on the screen (user 12-11: "2" - 拍照模式; key P, the panel's 拍照): the scene is held, the path tracer
+	    adds Samples samples a pixel (soft shadows of the real lamp sizes, light through skin, true depth of field) and its
+	    denoiser runs once, and the picture goes to <Pictures>/Mishi/<scene>_<date>_<time>.png at the window's size (the path
+	    tracer has no high-resolution screenshot: a bigger picture starts it over at one sample).  P or Esc again gives up. */
+	void TakePhoto(int32 Samples = 256);
+	/** The panel button's text: 拍照, 拍照中 n/N while it works, 已保存 for a few seconds after. */
+	FString PhotoLabel() const;
+	bool IsTakingPhoto() const { return PhotoStage > 0; }
+	/** The same from the console, with more samples for a finer picture: MishiPhoto 1024. */
+	UFUNCTION(Exec)
+	void MishiPhoto(int32 Samples = 256) { TakePhoto(Samples); }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -87,6 +114,28 @@ private:
 	TArray<bool> OwnStageCollided;
 	bool bHideOwnWhenShown = false;                 // the scene's own stage goes when the streamed one is visible
 	void ShowOwnStage(bool bShow);
+	TWeakObjectPtr<class AMishiSky> Sky;            // spawned the first time a sky of ours is chosen
+
+	// -MishiAt="5:MishiSky 3;9:MishiPhoto 128": console commands at seconds of play, for trying what is not a shot list (a photo
+	// is made in the game itself, not in a shot list's run); -MishiPhotoQuit: quit when a photo has been saved
+	struct FTimedCommand { float At = 0.f; FString Command; };
+	TArray<FTimedCommand> TimedCommands;
+	float PlayClock = 0.f;
+	bool bPhotoQuit = false;
+	int32 PhotoQuitFrames = 0;
+
+	int32 PhotoStage = 0;                           // 0 none, 1 the path tracer adds samples, 2 the picture is being taken
+	int32 PhotoFrames = 0;
+	int32 PhotoSamples = 0;
+	FString PhotoFile;
+	double PhotoSavedAt = -1.0;                     // (the button says where it went for a few seconds)
+	void TickPhoto();
+	void CancelPhoto();
+	bool bPathTracing = false;
+	int32 StillNonBlocking = -1;                    // (r.RayTracing.NonBlockingPipelineCreation put aside while it traces)
+	/** The path tracer on, for a still of a shot list or a photo: its samples a pixel, stops of exposure added. */
+	void PathTraceOn(int32 Samples, float Ev);
+	void PathTraceOff();
 
 	float Axis(const FKey& Minus1, const FKey& Minus2, const FKey& Plus1, const FKey& Plus2) const;
 
@@ -143,6 +192,8 @@ private:
 		int32 Aura = -1;              // "aura": the buff's aura from this shot on - 0 off, 1 in battle, 2 on every part (-1: as it is)
 		int32 CloseUp = -1;           // "closeup": the orbit rides on her face (1) or chest (2) from this shot on, 0 the game's orbit (-1: as it is)
 		int32 Skin = -1;              // "skin": which skin from this shot on - 2 with the pack's maps, 1 the tiled relief, 0 the game's (-1: as it is)
+		int32 Hair = -1;              // "hair": which hair from this shot on - 2 larger maps + Unreal's hair shading, 1 the larger maps, 0 the game's (-1: as it is)
+		int32 SkyMode = -1;           // "sky": the time of day from this shot on - 0 the scene's own sky, 1 dawn, 2 noon, 3 dusk, 4 night (-1: as it is)
 		float Wet = -2.f;             // "wet" / "flush": sweat and blush held at this level (0 - 1) from this shot on, whatever the
 		float Flush = -2.f;           // phase; -1 gives them back to the phase (-2: as it is)
 		FString Upscale;              // "upscale": the picture's upscaler from this shot on (tsr, dlaa, quality, balanced, performance)

@@ -2,9 +2,11 @@
 #include "MishiCameraPawn.h"
 #include "MishiCouple.h"
 #include "MishiMenu.h"
+#include "MishiSky.h"
 #include "MishiUE.h"
 #include "SMishiHud.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -196,6 +198,20 @@ void AMishiPlayerController::BeginPlay()
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("MishiShots="), ShotsFile))
 		StartShots(ShotsFile);
+	FString At;
+	if (FParse::Value(FCommandLine::Get(), TEXT("MishiAt="), At, false))
+	{
+		TArray<FString> Items;
+		At.TrimQuotes().ParseIntoArray(Items, TEXT(";"));
+		for (const FString& Item : Items)
+		{
+			FString Seconds, Command;
+			if (Item.Split(TEXT(":"), &Seconds, &Command))
+				TimedCommands.Add({FCString::Atof(*Seconds), Command.TrimStartAndEnd().Replace(TEXT("+"), TEXT(" "))});   // ("+" for a space: no quoting on a command line)
+		}
+		UE_LOG(LogMishi, Log, TEXT("-MishiAt: %d commands"), TimedCommands.Num());
+	}
+	bPhotoQuit = FParse::Param(FCommandLine::Get(), TEXT("MishiPhotoQuit"));
 }
 
 void AMishiPlayerController::StartShots(const FString& File)
@@ -238,6 +254,8 @@ void AMishiPlayerController::StartShots(const FString& File)
 		if (O->TryGetBoolField(TEXT("sweat"), bFlag)) S.Sweat = bFlag ? 1 : 0;
 		if (O->TryGetNumberField(TEXT("aura"), N)) S.Aura = int32(N);
 		if (O->TryGetNumberField(TEXT("skin"), N)) S.Skin = int32(N);
+		if (O->TryGetNumberField(TEXT("hair"), N)) S.Hair = int32(N);
+		if (O->TryGetNumberField(TEXT("sky"), N)) S.SkyMode = int32(N);
 		if (O->TryGetNumberField(TEXT("closeup"), N)) S.CloseUp = int32(N);
 		if (O->TryGetNumberField(TEXT("wet"), N)) S.Wet = float(N);
 		if (O->TryGetNumberField(TEXT("flush"), N)) S.Flush = float(N);
@@ -414,6 +432,10 @@ void AMishiPlayerController::StepShots(float DeltaTime)
 			C->AuraMode = FMath::Clamp(S.Aura, 0, 2);
 		if (S.Skin >= 0)
 			C->SkinVersion = FMath::Clamp(S.Skin, 0, 2);
+		if (S.Hair >= 0)
+			C->HairVersion = FMath::Clamp(S.Hair, 0, 2);
+		if (S.SkyMode >= 0)
+			SetSky(S.SkyMode);
 		if (S.CloseUp >= 0)
 			Cam->SetCloseUp(S.CloseUp);
 		if (S.Wet > -1.5f)
@@ -540,32 +562,8 @@ void AMishiPlayerController::BeginStill(const FShot& S)
 	bStillPathTraced = S.PathTrace > 0;
 	if (bStillPathTraced)
 	{
-		// the path tracer adds one sample a frame to a picture that must not change meanwhile; then its denoiser runs once
-		ConsoleCommand(FString::Printf(TEXT("r.PathTracing.SamplesPerPixel %d"), S.PathTrace));
-		ConsoleCommand(TEXT("r.PathTracing.ProgressDisplay 0"));
-		ConsoleCommand(FString::Printf(TEXT("r.ExposureOffset %.3f"), S.PathTraceEv));
-		ConsoleCommand(TEXT("ShowFlag.PathTracing 1"));
+		PathTraceOn(S.PathTrace, S.PathTraceEv);
 		StillFrames = S.PathTrace + 20;
-		// (the skills' effects are not in the ray tracing scene: their lights go out with them)
-		if (AMishiCouple* C = Couple.Get())
-			C->SetFxHidden(true);
-		// The path tracer does its own anti-aliasing: while it is shown the engine runs no temporal upscaler at all, DLSS
-		// neither (FSceneRenderer: "path tracer does its own anti-aliasing").  So DLSS is left switched on - switched off for
-		// the still and on again after it, the card page-faulted at the next still: its network set up, 14 frames on torn
-		// down again.  Two things only: a path-traced still is rendered whole, whatever share of the picture DLSS was
-		// rendering; and the plugin throws a network away that has been idle for 3 frames, which would be the same setting
-		// up and tearing down between every two stills - for the still it keeps it.
-		if (IConsoleVariable* Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
-		{
-			StillPercent = Percent->GetFloat();
-			if (StillPercent != 100.f)
-				Percent->Set(100.f, ECVF_SetByCode);
-		}
-		if (IConsoleVariable* Keep = IConsoleManager::Get().FindConsoleVariable(TEXT("r.NGX.FramesUntilFeatureDestruction")))
-		{
-			StillKeep = Keep->GetInt();
-			Keep->Set(1000000, ECVF_SetByCode);
-		}
 	}
 	else
 		StillFrames = FMath::Max(1, FMath::RoundToInt(S.Hold * 30.f));
@@ -574,25 +572,144 @@ void AMishiPlayerController::BeginStill(const FShot& S)
 	UE_LOG(LogMishi, Log, TEXT("still %s: the pose is held for %d frames%s"), *S.Name, StillFrames, bStillPathTraced ? TEXT(", path traced") : TEXT(""));
 }
 
+void AMishiPlayerController::PathTraceOn(int32 Samples, float Ev)
+{
+	// the path tracer adds one sample a frame to a picture that must not change meanwhile; then its denoiser runs once
+	ConsoleCommand(FString::Printf(TEXT("r.PathTracing.SamplesPerPixel %d"), Samples));
+	ConsoleCommand(TEXT("r.PathTracing.ProgressDisplay 0"));
+	ConsoleCommand(FString::Printf(TEXT("r.ExposureOffset %.3f"), Ev));
+	ConsoleCommand(TEXT("ShowFlag.PathTracing 1"));
+	// The ray tracing pipeline is built in the background by default, a black stand-in material drawn meanwhile: the first
+	// samples of the first picture would be black where its shaders were not ready yet (README "光追管线默认在后台编译"; the
+	// shot runs pass -dpcvars=...=0, the game does not).  For the picture it is built in full: the first photo may wait.
+	if (IConsoleVariable* Blocking = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.NonBlockingPipelineCreation")))
+	{
+		StillNonBlocking = Blocking->GetInt();
+		Blocking->Set(0, ECVF_SetByCode);
+	}
+	// (the skills' effects are not in the ray tracing scene: their lights go out with them)
+	if (AMishiCouple* C = Couple.Get())
+		C->SetFxHidden(true);
+	// The path tracer does its own anti-aliasing: while it is shown the engine runs no temporal upscaler at all, DLSS
+	// neither (FSceneRenderer: "path tracer does its own anti-aliasing").  So DLSS is left switched on - switched off for
+	// the still and on again after it, the card page-faulted at the next still: its network set up, 14 frames on torn
+	// down again.  Two things only: a path-traced still is rendered whole, whatever share of the picture DLSS was
+	// rendering; and the plugin throws a network away that has been idle for 3 frames, which would be the same setting
+	// up and tearing down between every two stills - for the still it keeps it.
+	if (IConsoleVariable* Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+	{
+		StillPercent = Percent->GetFloat();
+		if (StillPercent != 100.f)
+			Percent->Set(100.f, ECVF_SetByCode);
+	}
+	if (IConsoleVariable* Keep = IConsoleManager::Get().FindConsoleVariable(TEXT("r.NGX.FramesUntilFeatureDestruction")))
+	{
+		StillKeep = Keep->GetInt();
+		Keep->Set(1000000, ECVF_SetByCode);
+	}
+	bPathTracing = true;
+}
+
+void AMishiPlayerController::PathTraceOff()
+{
+	if (!bPathTracing)
+		return;
+	ConsoleCommand(TEXT("ShowFlag.PathTracing 0"));
+	ConsoleCommand(TEXT("r.ExposureOffset 0"));
+	ConsoleCommand(TEXT("r.PathTracing.SamplesPerPixel -1"));
+	ConsoleCommand(TEXT("r.PathTracing.ProgressDisplay 1"));
+	if (AMishiCouple* C = Couple.Get())
+		C->SetFxHidden(false);
+	if (StillPercent > 0.f && StillPercent != 100.f)
+		if (IConsoleVariable* Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+			Percent->Set(StillPercent, ECVF_SetByCode);
+	if (StillKeep >= 0)
+		if (IConsoleVariable* Keep = IConsoleManager::Get().FindConsoleVariable(TEXT("r.NGX.FramesUntilFeatureDestruction")))
+			Keep->Set(StillKeep, ECVF_SetByCode);
+	if (StillNonBlocking >= 0)
+		if (IConsoleVariable* Blocking = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.NonBlockingPipelineCreation")))
+			Blocking->Set(StillNonBlocking, ECVF_SetByCode);
+	StillNonBlocking = -1;
+	StillPercent = 0.f;
+	StillKeep = -1;
+	bPathTracing = false;
+}
+
+void AMishiPlayerController::TakePhoto(int32 Samples)
+{
+	if (bShots || StillStage != 0)
+		return;
+	if (PhotoStage > 0)
+	{
+		CancelPhoto();
+		return;
+	}
+	AMishiCouple* C = Couple.Get();
+	UWorld* World = GetWorld();
+	if (!C || !C->IsReady() || !World)
+		return;
+	// <the user's Pictures>/Mishi: where a photo is looked for (the game's own folder is deep inside the package)
+	const FString Home = FPlatformMisc::GetEnvironmentVariable(TEXT("USERPROFILE"));
+	const FString Dir = Home.IsEmpty() ? FPaths::ProjectSavedDir() / TEXT("Photos") : Home / TEXT("Pictures") / TEXT("Mishi");
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	const FString Scene = UWorld::RemovePIEPrefix(World->GetMapName());
+	PhotoFile = FPaths::ConvertRelativePathToFull(Dir / FString::Printf(TEXT("%s_%s.png"), *Scene, *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))));
+	PhotoSamples = FMath::Clamp(Samples, 16, 16384);
+	HoldScene(true);
+	// (in a room the path tracer's haze takes light away on the way that the raster fog does not: the stills' +0.3 stop)
+	PathTraceOn(PhotoSamples, C->Slice().Kind == TEXT("showcase") ? 0.f : 0.3f);
+	PhotoFrames = PhotoSamples + 20;
+	PhotoStage = 1;
+	PhotoSavedAt = -1.0;
+	UE_LOG(LogMishi, Log, TEXT("photo: %d samples a pixel -> %s"), PhotoSamples, *PhotoFile);
+}
+
+void AMishiPlayerController::TickPhoto()
+{
+	if (PhotoStage == 1)
+	{
+		if (--PhotoFrames <= 0)
+		{
+			FScreenshotRequest::RequestScreenshot(PhotoFile, false, false);
+			PhotoStage = 2;
+		}
+	}
+	else if (PhotoStage == 2 && !FScreenshotRequest::IsScreenshotRequested())
+	{
+		// (the request is cleared when the frame has been read back; the file is written from it)
+		PathTraceOff();
+		HoldScene(false);
+		PhotoStage = 0;
+		PhotoSavedAt = FPlatformTime::Seconds();
+		UE_LOG(LogMishi, Log, TEXT("photo: saved %s"), *PhotoFile);
+	}
+}
+
+void AMishiPlayerController::CancelPhoto()
+{
+	if (PhotoStage == 0)
+		return;
+	PathTraceOff();
+	HoldScene(false);
+	PhotoStage = 0;
+	UE_LOG(LogMishi, Log, TEXT("photo: given up"));
+}
+
+FString AMishiPlayerController::PhotoLabel() const
+{
+	if (PhotoStage == 1)
+		return FString::Printf(TEXT("拍照中 %d/%d（P 取消）"), FMath::Clamp(PhotoSamples + 20 - PhotoFrames, 0, PhotoSamples), PhotoSamples);
+	if (PhotoStage == 2)
+		return TEXT("保存中");
+	if (PhotoSavedAt > 0.0 && FPlatformTime::Seconds() - PhotoSavedAt < 6.0)
+		return TEXT("已保存到 图片/Mishi");
+	return TEXT("拍照");
+}
+
 void AMishiPlayerController::EndStill()
 {
 	if (bStillPathTraced)
-	{
-		ConsoleCommand(TEXT("ShowFlag.PathTracing 0"));
-		ConsoleCommand(TEXT("r.ExposureOffset 0"));
-		ConsoleCommand(TEXT("r.PathTracing.SamplesPerPixel -1"));
-		ConsoleCommand(TEXT("r.PathTracing.ProgressDisplay 1"));
-		if (AMishiCouple* C = Couple.Get())
-			C->SetFxHidden(false);
-		if (StillPercent > 0.f && StillPercent != 100.f)
-			if (IConsoleVariable* Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
-				Percent->Set(StillPercent, ECVF_SetByCode);
-		if (StillKeep >= 0)
-			if (IConsoleVariable* Keep = IConsoleManager::Get().FindConsoleVariable(TEXT("r.NGX.FramesUntilFeatureDestruction")))
-				Keep->Set(StillKeep, ECVF_SetByCode);
-		StillPercent = 0.f;
-		StillKeep = -1;
-	}
+		PathTraceOff();
 	bStillPathTraced = false;
 	HoldScene(false);
 	StillStage = 0;
@@ -911,6 +1028,46 @@ void AMishiPlayerController::SetStage(int32 Index)
 	}
 }
 
+void AMishiPlayerController::SetSky(int32 Mode)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Couple.IsValid() || !Couple->IsReady() || Couple->Slice().Kind != TEXT("showcase"))
+		return;
+	Mode = ((Mode % AMishiSky::NumModes) + AMishiSky::NumModes) % AMishiSky::NumModes;
+	if (!Sky.IsValid())
+	{
+		if (Mode == 0)
+			return;
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Sky = World->SpawnActor<AMishiSky>(Couple->Home().GetLocation(), FRotator::ZeroRotator, P);
+		if (!Sky.IsValid())
+			return;
+	}
+	Sky->Apply(Mode, Couple->Home());
+	// the camera's fill on the bodies goes down as the exposure goes up (AMishiSky::FillScale)
+	if (AMishiCameraPawn* Cam = GetCam())
+		if (Couple->CameraFill > 0.f)
+			Cam->Fill->SetIntensity(Couple->CameraFill * Sky->FillScale());
+}
+
+void AMishiPlayerController::MishiSkyClouds(float BottomKm, float HeightKm, float Coverage, float Density)
+{
+	if (Sky.IsValid())
+		Sky->TuneClouds(BottomKm, HeightKm, Coverage, Density);
+}
+
+void AMishiPlayerController::MishiSkyFog(float DensityScale, float Falloff, float MaxOpacity)
+{
+	if (Sky.IsValid())
+		Sky->TuneFog(DensityScale, Falloff, MaxOpacity);
+}
+
+int32 AMishiPlayerController::GetSky() const
+{
+	return Sky.IsValid() ? Sky->GetMode() : 0;
+}
+
 float AMishiPlayerController::Axis(const FKey& Minus1, const FKey& Minus2, const FKey& Plus1, const FKey& Plus2) const
 {
 	float V = 0.f;
@@ -935,10 +1092,36 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 	{
 		bHideOwnWhenShown = false;
 		ShowOwnStage(false);
+		if (Sky.IsValid())
+			Sky->Refresh();                         // (a sky of ours on: the new stage's own sky and sun go too)
 	}
 	if (bShots)
 	{
 		StepShots(DeltaTime);
+		return;
+	}
+	// -MishiAt's commands, once the couple is there; -MishiPhotoQuit: a few frames after a photo was saved (the file is written
+	// from the frame read back)
+	if (Couple.IsValid() && Couple->IsReady())
+	{
+		PlayClock += DeltaTime;
+		for (int32 I = TimedCommands.Num() - 1; I >= 0; --I)
+			if (PlayClock >= TimedCommands[I].At)
+			{
+				UE_LOG(LogMishi, Log, TEXT("-MishiAt %.1f s: %s"), TimedCommands[I].At, *TimedCommands[I].Command);
+				ConsoleCommand(TimedCommands[I].Command);
+				TimedCommands.RemoveAt(I);
+			}
+	}
+	if (bPhotoQuit && PhotoStage == 0 && PhotoSavedAt > 0.0 && ++PhotoQuitFrames == 30)
+		ConsoleCommand(TEXT("quit"));
+	if (PhotoStage > 0)
+	{
+		// (a photo is being made: the scene and the view stay as they are - a turned camera would start the path tracer over)
+		TickPhoto();
+		if (PhotoStage > 0 && (WasInputKeyJustPressed(EKeys::P) || WasInputKeyJustPressed(EKeys::Escape)))
+			CancelPhoto();
+		bHadCursor = false;
 		return;
 	}
 	AMishiCouple* C = Couple.Get();
@@ -1008,12 +1191,15 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::B)) C->bSkinState = !C->bSkinState;
 		if (WasInputKeyJustPressed(EKeys::G)) C->bSweat = !C->bSweat;                                      // with sweat / a dry skin
 		if (WasInputKeyJustPressed(EKeys::N)) C->SkinVersion = (C->SkinVersion + 2) % 3;        // 2 -> 1 -> 0 -> 2
+		if (WasInputKeyJustPressed(EKeys::J)) C->HairVersion = (C->HairVersion + 2) % 3;        // the hair: 2 -> 1 -> 0 -> 2
 		if (WasInputKeyJustPressed(EKeys::C) && C->NumOutfits() > 1) C->SetOutfit((C->GetOutfit() + 1) % C->NumOutfits());   // the next outfit
 		if (WasInputKeyJustPressed(EKeys::U)) C->ToggleClothes();                                           // clothes off / on
 	}
 	if (WasInputKeyJustPressed(EKeys::H)) ToggleHud();
 	if (WasInputKeyJustPressed(EKeys::O)) SetSceneHidden(!bSceneHidden);       // only the people: the scene hidden, a studio behind
 	if (WasInputKeyJustPressed(EKeys::L)) SetStage(StageIndex + 1);            // a battle scene's next stage
+	if (WasInputKeyJustPressed(EKeys::T)) SetSky(GetSky() + 1);                // the sky: the scene's own -> dawn -> noon -> dusk -> night
+	if (WasInputKeyJustPressed(EKeys::P)) TakePhoto();                         // a path-traced photo -> Pictures/Mishi
 	// back to the menu, where the build has one (the packaged game: Tools/package.ps1)
 	if (WasInputKeyJustPressed(EKeys::Escape)) AMishiMenuController::OpenMenu(this);
 }
