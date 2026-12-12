@@ -31,12 +31,17 @@ final class Body {
     private var hips: SCNNode?
     private var offset = SIMD3<Float>(repeating: 0)
     private var centred = false
+    /// The table her poses lean on (in the clips' space, so it moves with her when she is centred); away in the stance.
+    let table = Props.table()
 
     init(model: Model, materials: [String: SCNMaterial]) {
         self.model = model
         let f = model.file
         root.name = "body"
         root.addChildNode(rig)
+        table.opacity = 0
+        table.isHidden = true
+        rig.addChildNode(table)
         for (i, name) in f.bones.enumerated() {
             let n = SCNNode()
             n.name = name
@@ -134,6 +139,12 @@ final class Body {
         } else {
             clip = nil
         }
+        let want: CGFloat = clip == nil ? 0 : 1
+        if table.opacity != want || table.isHidden == (want == 1) {
+            table.removeAllActions()
+            if want == 1 { table.isHidden = false }
+            table.runAction(.sequence([.fadeOpacity(to: want, duration: 0.45), .run { n in n.isHidden = want == 0 }]))
+        }
     }
 
     func update(at time: TimeInterval) {
@@ -159,6 +170,7 @@ final class Body {
                                        rotation: simd_slerp(x.rotation, y.rotation, k), scale: simd_mix(x.scale, y.scale, SIMD3(repeating: k)))
                 }
             }
+            if Stance.clipFeet { Stance.flatFeet(&pose, names: model.file.bones, feet: false) }
         } else {
             pose = Stance.standing(bind: bindPose, names: model.file.bones, time: clock)
         }
@@ -172,18 +184,39 @@ final class Body {
             }
         }
         blink(&pose, dt)
-        current = pose
         apply(pose)
+        var lift = Stance.lift
+        if clip != nil, Stance.clipFeet { lift = settleFeet(&pose) }
+        current = pose
         look()
         // she stays over the middle of the floor: the clips stand her where the room had her (at a table), the stance at the origin
         if let hips {
             let at = rig.simdConvertPosition(hips.simdWorldPosition, from: nil)
-            let want = SIMD3<Float>(-at.x, clip == nil ? Stance.lift : 0, -at.z)
+            let want = SIMD3<Float>(-at.x, clip == nil || Stance.clipFeet ? lift : 0, -at.z)
             let k = centred ? Float(min(dt * 3.0, 1.0)) : 1
             offset = simd_mix(offset, want, SIMD3(repeating: k))
             centred = true
             rig.simdPosition = offset
         }
+    }
+
+    /// The clips' feet stand on tiptoe (made for heels, and steeper than the bind pose's: 79 - 88 degrees from the ankle down to
+    /// the ball of the foot, against 73).  Each frame each foot is turned at the ankle to the stance's slope, and the body let
+    /// down by as much as the stance is (from the bind pose's ankle height) - so she stands flat; the table comes down with her.
+    private func settleFeet(_ pose: inout [BonePose]) -> Float {
+        var ankles: Float = 0, n: Float = 0
+        for side in ["L", "R"] {
+            guard let fi = model.file.bones.firstIndex(of: "Bip001 \(side) Foot"),
+                  let ti = model.file.bones.firstIndex(of: "Bip001 \(side) Toe0") else { continue }
+            let f = rig.simdConvertPosition(bones[fi].simdWorldPosition, from: nil)
+            let t = rig.simdConvertPosition(bones[ti].simdWorldPosition, from: nil)
+            let v = t - f
+            let pitch = atan2(-v.y, simd_length(SIMD2(v.x, v.z)))
+            pose[fi].rotation = pose[fi].rotation * simd_quatf(angle: pitch - Stance.footSlope, axis: SIMD3(0, 0, 1))
+            bones[fi].simdOrientation = pose[fi].rotation
+            ankles += f.y; n += 1
+        }
+        return n > 0 ? Stance.lift + (ankles / n - Stance.bindAnkle) : Stance.lift
     }
 
     // her lids: a blink every few seconds (the upper lids' bones turned down over the eye, the lower ones a little up)
@@ -269,7 +302,34 @@ final class Body {
 enum Stance {
     /// (for the checks: MISHI_FOOT = "x,y,z,angle,lift" - the axis and angle that set the feet flat, the body's lift)
     static let foot: [Float] = (ProcessInfo.processInfo.environment["MISHI_FOOT"] ?? "0,0,1,0.6,-0.06").split(separator: ",").compactMap { Float($0) }
+    static let arm: [Float] = (ProcessInfo.processInfo.environment["MISHI_ARM"] ?? "1.38,0.25").split(separator: ",").compactMap { Float($0) }
+    static let curl: [Float] = (ProcessInfo.processInfo.environment["MISHI_CURL"] ?? "0,0,1,0.35,0,0,1,0.25").split(separator: ",").compactMap { Float($0) }
+    static let toe: [Float] = (ProcessInfo.processInfo.environment["MISHI_TOE"] ?? "0,0,1,-0.4").split(separator: ",").compactMap { Float($0) }
+    /// (for the checks: MISHI_CLIPFEET=0 - the clips' feet as they come, on tiptoe)
+    static let clipFeet = ProcessInfo.processInfo.environment["MISHI_CLIPFEET"] != "0"
+    /// The bind pose's ankle height and the slope from ankle to the ball of the foot once the stance has set the foot flat
+    /// (73 degrees less the 0.6 radian turn) - measured, see README.
+    static let bindAnkle: Float = 0.141
+    static var footSlope: Float { 72.9 * .pi / 180 - (foot.count > 3 ? foot[3] : 0.6) }
     static var lift: Float { foot.count > 4 ? foot[4] : 0 }
+
+    /// Her feet were made for heels (the bind pose and the clips alike: the clips were made with her shoes on): the foot turned
+    /// up flat at the ankle, the toes turned back down onto the floor, the body let down onto the heels (`lift`).
+    static func flatFeet(_ p: inout [BonePose], names: [String], feet: Bool = true) {
+        func turn(_ name: String, _ q: simd_quatf) {
+            if let i = names.firstIndex(of: name) { p[i].rotation = p[i].rotation * q }
+        }
+        if feet, foot.count > 3, foot[3] != 0 {
+            let q = simd_quatf(angle: foot[3], axis: simd_normalize(SIMD3(foot[0], foot[1], foot[2])))
+            turn("Bip001 L Foot", q)
+            turn("Bip001 R Foot", q)
+        }
+        if toe.count > 3, toe[3] != 0 {
+            let q = simd_quatf(angle: toe[3], axis: simd_normalize(SIMD3(toe[0], toe[1], toe[2])))
+            turn("Bip001 L Toe0", q)
+            turn("Bip001 R Toe0", q)
+        }
+    }
 
     static func standing(bind: [BonePose], names: [String], time: Double) -> [BonePose] {
         var p = bind
@@ -280,15 +340,38 @@ enum Stance {
         let breath = sin(t * 1.5)
         let sway = sin(t * 0.55)
         // (the bones' own axes: found by trying - see README; the left and right arms are mirror images)
-        turn("Bip001 L UpperArm", simd_quatf(angle: 1.30 + 0.01 * breath, axis: SIMD3(0, 1, 0)))
-        turn("Bip001 R UpperArm", simd_quatf(angle: -1.30 - 0.01 * breath, axis: SIMD3(0, 1, 0)))
-        turn("Bip001 L Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
-        turn("Bip001 R Forearm", simd_quatf(angle: -0.22, axis: SIMD3(0, 0, 1)))
-        if foot.count > 3, foot[3] != 0 {
-            let q = simd_quatf(angle: foot[3], axis: simd_normalize(SIMD3(foot[0], foot[1], foot[2])))
-            turn("Bip001 L Foot", q)
-            turn("Bip001 R Foot", q)
+        turn("Bip001 L UpperArm", simd_quatf(angle: arm[0] + 0.01 * breath, axis: SIMD3(0, 1, 0)))
+        turn("Bip001 R UpperArm", simd_quatf(angle: -arm[0] - 0.01 * breath, axis: SIMD3(0, 1, 0)))
+        // The elbow: the forearm bends, and its twist bones bend with it.  They hang on the upper arm, not on the forearm (the
+        // game's rig), so turning the forearm alone left the skin round the wrist on the straight arm: a kinked wrist.
+        for side in ["L", "R"] {
+            guard let f = names.firstIndex(of: "Bip001 \(side) Forearm") else { continue }
+            let before = p[f]
+            p[f].rotation = before.rotation * simd_quatf(angle: -arm[1], axis: SIMD3(0, 0, 1))
+            let delta = p[f].rotation * before.rotation.inverse            // (the same turn in the upper arm's space, about the elbow)
+            for twist in ["Bip001 \(side) ForeTwist"] {
+                guard let i = names.firstIndex(of: twist) else { continue }
+                p[i].position = before.position + simd_act(delta, p[i].position - before.position)
+                p[i].rotation = delta * p[i].rotation
+            }
         }
+        // the fingers a little curled, as a hand hangs: each joint about its bone's bend axis, more towards the tip
+        if curl.count >= 4 {
+            let axis = simd_normalize(SIMD3(curl[0], curl[1], curl[2]))
+            for side in ["L", "R"] {
+                for f in 1 ... 4 {
+                    for (j, k) in [("", 0.6 as Float), ("1", 1.0), ("2", 0.8)].enumerated().map({ $1 }) {
+                        turn("Bip001 \(side) Finger\(f)\(j)", simd_quatf(angle: curl[3] * k * (1 + 0.15 * Float(f - 1)), axis: axis))
+                    }
+                }
+                if curl.count >= 8 {
+                    let tAxis = simd_normalize(SIMD3(curl[4], curl[5], curl[6]))
+                    turn("Bip001 \(side) Finger01", simd_quatf(angle: curl[7], axis: tAxis))
+                    turn("Bip001 \(side) Finger02", simd_quatf(angle: curl[7] * 0.6, axis: tAxis))
+                }
+            }
+        }
+        flatFeet(&p, names: names)
         turn("Bip001 Spine1", simd_quatf(angle: 0.012 * breath, axis: SIMD3(0, 0, 1)))
         turn("Bip001 Spine", simd_quatf(angle: 0.02 * sway, axis: SIMD3(1, 0, 0)))
         turn("Bip001 Head", simd_quatf(angle: 0.03 * sin(t * 0.4), axis: SIMD3(1, 0, 0)))

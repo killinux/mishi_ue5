@@ -32,7 +32,7 @@ Tools/textures/*_preview.jpg
 Build/
 
 # game assets copied from the Windows PC for the iOS app, and what is made from them: local only
-_transfer/
+local/
 ios/MishiViewer/Assets/
 ios/build/
 ios/*.xcodeproj/

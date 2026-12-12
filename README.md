@@ -1299,14 +1299,20 @@ powershell -File Tools\wardrobe_import.ps1 [-Only "a02 g05"] [-Force] [-NoLevels
 （`eros04_10` 的 `pc_a01_nk`）的通用格式资源，所以第一版是：**一个角色的查看器**——可转可缩放的 3D 影棚，站姿和密室姿势 4 的四段循环动作。
 
 ```bash
-# 1. 资源（不进 git：_transfer/ 和 ios/MishiViewer/Assets/ 都被忽略）
-python3 ios/tools/export_model.py _transfer/src/Import/eros04_10 _transfer/src/textures ios/MishiViewer/Assets
-# 2. 生成工程、编译、装进模拟器并截图（iPhone 18 Pro Max）
-cd ios && xcodegen generate && tools/run.sh /tmp/shot.png 8
+# 1. 资源：把单独备份的 local/ 放到仓库根目录，然后转换资源、放图标、生成工程
+ios/tools/setup.sh
+# 2. 编译、装进模拟器并截图（iPhone 18 Pro Max）
+cd ios && tools/run.sh /tmp/shot.png 8
 ```
 
+**不进 git 的东西都在 `local/`**（仓库是公开的，游戏资源不能提交；这个文件夹单独备份，换机器时拷到仓库根目录再跑 `ios/tools/setup.sh`）：
+- `local/src/`（49 MB）：唯一必需的输入，裸身伊娜丝的 FBX、逐帧动作数据和贴图。
+- `local/icon.png`（2 MB）：app 图标，是游戏模型的渲染图。
+- `local/windows_tars/`（430 MB）：从 Windows 拷来时的原包；`inase_core.tar`、`inase_hm.tar` 是 UE 格式，`inase_src.tar` 就是 `src/` 的打包。iOS 用不上。
+- 其余被忽略的都能重新生成：`ios/MishiViewer/Assets/`（setup.sh 转换出来）、`ios/MishiViewer.xcodeproj/`（xcodegen）、`ios/build/`（编译）。
+
 **为什么不用 UE 打 iOS 包**：只有这台 Mac、只能跑模拟器，UE 对 iOS 模拟器支持弱，还要先装 60 GB 引擎；拷来的 `Content` 是 UE 专用格式，
-没有 UE 读不了（`_transfer/inase_core.tar`、`inase_hm.tar` 目前没用上）。原生 app 直接吃 Unity 导出的 FBX + PNG + 逐帧动作数据。
+没有 UE 读不了（`local/windows_tars/inase_core.tar`、`inase_hm.tar` 目前没用上）。原生 app 直接吃 Unity 导出的 FBX + PNG + 逐帧动作数据。
 
 **转换（`ios/tools/export_model.py`，纯 Python）**
 - Mac 上的 Blender 3.6 同样读不了 Unity 导出的 FBX（`KeyError`，蒙皮和材质都丢），所以用仓库自己的 `Tools/mishi_fbx.py` 解析：
@@ -1320,6 +1326,18 @@ cd ios && xcodegen generate && tools/run.sh /tmp/shot.png 8
 - `Body.swift`：每根骨骼一个节点，`SCNSkinner` 蒙皮；每帧把动作数据插值后写进骨骼。**站姿是造出来的**：绑定姿势（T 字）把手臂放下、
   把高跟鞋脚型放平并整体下移 6 cm，加呼吸和重心轻晃；眨眼靠上眼睑骨骼（绕 Z 转 0.5 弧度）；眼球跟随镜头，只跟一半、最多 12°
   （她的眼球半径 1.75 cm，按真人的 28° 转虹膜会滑出眼睑）。播放姿势时自动把她挪回地板中央（动作里她站在桌边）。
+  站姿的手臂放下 1.38 弧度、前臂弯 0.25；手指各关节绕骨骼自己的 Z 轴弯（指根 0.6 倍、中节 1 倍、末节 0.8 倍，越往小指越弯），
+  拇指也弯一点，像手自然垂着的样子（12-12 加，之前是僵直张开的手）。
+  **手腕**（12-12 用户要求检查）：前臂的扭转骨 `ForeTwist` 挂在**上臂**下面，不是前臂的子骨骼；只弯前臂时它还是直的，
+  手腕一圈皮肤跟着它，手看起来折了。现在弯肘的同一个旋转（换到上臂空间、绕肘关节）也作用在 `ForeTwist` 上。动作里不会有这个问题，
+  因为动作数据自己驱动扭转骨。**以后造姿势改任何骨骼，都要先查有没有挂在别处、却蒙着同一块皮肤的扭转骨 / Sub 骨。**
+  **脚**：模型和动作都是按穿高跟鞋做的。脚踝到脚掌（Toe0）的倾角绑定姿势是 73°，动作里是 79°–88°，而且逐帧在变。
+  站姿：脚绕自己的 Z 轴转 0.6 弧度（约 39°），脚趾 Toe0 往回转 −0.4 贴地，身体下移 6 cm。
+  动作：每帧量一次倾角，把脚转到同样的 39°，身体按脚踝高度相应下移，桌子挂在同一个节点下跟着下移，手和桌面不会分开。
+  之前动作里她一直踮着脚，脚跟离地几厘米；站姿的脚趾往下扣。
+- `Props.swift`：**姿势里的桌子**。游戏的房间没拷来，但 5 段动作里她的左手腕都停在同一处（动作空间 (0.12, 0.745, 0.575)，
+  用 FK 算出来的），所以在掌心下面（0.725 m）造一张桌子，近边在 0.44 m，让开大腿和弯腰时的胸口。做成**玻璃桌面 + 细黑金属框**：
+  镜头多半从她正面看，木桌会挡住腿。桌子挂在动作空间里，跟着她一起被挪回中央；回到站姿时淡出。
 - `Materials.swift`：皮肤 = Albedo + 法线 + MGAC（G 光泽、B 遮蔽）+ 平铺毛孔法线 + 主光明暗交界处的透红（手写的，灯不动）；
   眼睛按游戏的合成算法（虹膜 / 巩膜 / 遮罩，见 `Tools/mishi_materials.py` 的 EYE_CODE，没做视差）加一层清漆；
   头发两层：硬切的发芯写深度、投影，外面叠一层半透明发梢。
@@ -1333,9 +1351,12 @@ cd ios && xcodegen generate && tools/run.sh /tmp/shot.png 8
   等于沿切线方向歪了一个固定角度；躯干和腿的 UV 岛朝向相反，于是大腿上出现一条明暗分界线。改用 `MTKTextureLoader`（SRGB 关）。
 - 设了 `focalLength` 会改掉视野，要再把 `fieldOfView` 设回来。
 - 检查用环境变量（`tools/run.sh out.png 秒 KEY=VALUE ...`）：`MISHI_CAM=x,y,z,tx,ty,tz,fov`、`MISHI_MOTION=p1`、`MISHI_LOOK=0..3`、
-  `MISHI_FRAMING=n`、`MISHI_WET`、`MISHI_NO_PANEL`、`MISHI_STATS`、`MISHI_SKIN=flat|nonormal|noao|norough`、`MISHI_FOOT`、`MISHI_BLINK`。
+  `MISHI_FRAMING=n`、`MISHI_WET`、`MISHI_NO_PANEL`、`MISHI_STATS`、`MISHI_SKIN=flat|nonormal|noao|norough`、`MISHI_FOOT`、`MISHI_BLINK`、
+  `MISHI_ARM=上臂,前臂`、`MISHI_CURL=轴x,y,z,角度[,拇指轴x,y,z,角度]`、`MISHI_TABLE=桌面高,近边`、`MISHI_TOE=轴x,y,z,角度`、`MISHI_CLIPFEET=0`（动作的脚保持原样）。
+- SceneKit 的玻璃：`transparency` 配 `dualLayer` 看起来是不透明的白板；要用漫反射颜色的 alpha（0.10）+ `transparencyMode = .aOne`，
+  并且不写深度。
 
-**没做的 / 限制**：只有她一个裸身模型，没有衣服、场景、声音、特效、男性；姿势是密室里撑着桌子的动作，没有桌子；没有皮肤细节包（v0.2）；
+**没做的 / 限制**：只有她一个裸身模型，没有衣服、场景、声音、特效、男性；桌子是按手的位置造的玻璃桌，不是游戏里的那张；没有皮肤细节包（v0.2）；
 只在模拟器里跑过（60 fps），没上过真机，真机需要 Apple 开发者签名。要加别的角色，得等 Windows 开机再拷它的 FBX、PNG、动作数据。
 
 ## 打包成 exe
