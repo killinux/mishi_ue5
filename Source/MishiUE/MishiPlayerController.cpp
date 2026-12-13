@@ -1,6 +1,7 @@
 #include "MishiPlayerController.h"
 #include "MishiCameraPawn.h"
 #include "MishiCouple.h"
+#include "MishiDress.h"
 #include "MishiMenu.h"
 #include "MishiSky.h"
 #include "MishiUE.h"
@@ -431,7 +432,7 @@ void AMishiPlayerController::StepShots(float DeltaTime)
 		if (S.Aura >= 0)
 			C->AuraMode = FMath::Clamp(S.Aura, 0, 2);
 		if (S.Skin >= 0)
-			C->SkinVersion = FMath::Clamp(S.Skin, 0, 2);
+			C->SkinVersion = FMath::Clamp(S.Skin, 0, 3);
 		if (S.Hair >= 0)
 			C->HairVersion = FMath::Clamp(S.Hair, 0, 2);
 		if (S.SkyMode >= 0)
@@ -1057,6 +1058,12 @@ void AMishiPlayerController::MishiSkyClouds(float BottomKm, float HeightKm, floa
 		Sky->TuneClouds(BottomKm, HeightKm, Coverage, Density);
 }
 
+void AMishiPlayerController::MishiDressHelpers(int32 Mode)
+{
+	UMishiDress::HelperMode = FMath::Clamp(Mode, 0, 2);
+	UE_LOG(LogMishi, Log, TEXT("dress helpers: mode %d"), UMishiDress::HelperMode);
+}
+
 void AMishiPlayerController::MishiSkyFog(float DensityScale, float Falloff, float MaxOpacity)
 {
 	if (Sky.IsValid())
@@ -1190,7 +1197,7 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::X)) C->SetSfx(!C->bSfx);
 		if (WasInputKeyJustPressed(EKeys::B)) C->bSkinState = !C->bSkinState;
 		if (WasInputKeyJustPressed(EKeys::G)) C->bSweat = !C->bSweat;                                      // with sweat / a dry skin
-		if (WasInputKeyJustPressed(EKeys::N)) C->SkinVersion = (C->SkinVersion + 2) % 3;        // 2 -> 1 -> 0 -> 2
+		if (WasInputKeyJustPressed(EKeys::N)) C->SkinVersion = (C->SkinVersion + 3) % 4;        // 3 -> 2 -> 1 -> 0 -> 3
 		if (WasInputKeyJustPressed(EKeys::J)) C->HairVersion = (C->HairVersion + 2) % 3;        // the hair: 2 -> 1 -> 0 -> 2
 		if (WasInputKeyJustPressed(EKeys::C) && C->NumOutfits() > 1) C->SetOutfit((C->GetOutfit() + 1) % C->NumOutfits());   // the next outfit
 		if (WasInputKeyJustPressed(EKeys::U)) C->ToggleClothes();                                           // clothes off / on

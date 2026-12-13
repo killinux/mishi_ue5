@@ -25,7 +25,7 @@ import os
 
 import unreal
 
-VERSION = 25                    # 25: hair - four-times-larger maps and Unreal's hair shading, on the "hair" switch (12-11)
+VERSION = 28                    # 28: skin - its colour made real (BakedTone: Tools/skin_transfer/tone.py), the "skin" switch's v0.3 (12-13); 27: the wardrobe's see-through cloth (M_Mishi_Masked) dithered too; 26: armour - the game's see-through layers (fishnet, stockings, lace) by a temporal dither of their alpha (12-12); 25: hair - four-times-larger maps and Unreal's hair shading, on the "hair" switch (12-11)
 MATS = "/Game/Mishi/Materials"
 
 mel = unreal.MaterialEditingLibrary
@@ -189,7 +189,8 @@ TILED_UV = "return UV * Tiling.xy + Tiling.zw;"
 
 
 # ---------------------------------------------------------------------------------------------------------------- shared assets
-MPC_SCALARS = (("Wet", 0.0), ("Flush", 0.0), ("SkinBaked", 1.0), ("SkinRelief", 1.0), ("HairX4", 1.0), ("HairModel", 1.0))
+MPC_SCALARS = (("Wet", 0.0), ("Flush", 0.0), ("SkinBaked", 1.0), ("SkinRelief", 1.0), ("HairX4", 1.0), ("HairModel", 1.0),
+               ("SkinColour", 1.0))
 
 
 def ensure_mpc():
@@ -370,6 +371,11 @@ return float3(n, sqrt(saturate(1.0 - dot(n, n))));
     b_colour = pack("BakedColour", d["neutral"], S.SAMPLERTYPE_LINEAR_COLOR, (0.5, 0.5, 0.5, 0.5))
     b_wet = pack("BakedWet", d["none"], S.SAMPLERTYPE_LINEAR_COLOR, (0.0, 0.0, 0.0, 0.0))
     b_wetn = pack("BakedWetNormal", d["flat"], S.SAMPLERTYPE_NORMAL, (0.0, 0.0, 1.0, 1.0))
+    # the skin's colour made real (Tools/skin_transfer/tone.py, the "skin" switch's v0.3 - MPC_Mishi SkinColour): a slow factor
+    # over the game's colour map (128 = 1) - a measured skin's tone, the pack's photographed regional colour (redder knees,
+    # knuckles, ears, cheeks); the game's finer picture and its own features stay as they were
+    b_tone = pack("BakedTone", d["neutral"], S.SAMPLERTYPE_LINEAR_COLOR, (0.5, 0.5, 0.5, 0.5))
+    sw_colour = g.collection(mpc, "SkinColour")
     b_relief = g.scalar("BakedRelief", 0.0)
     b_tint = g.scalar("BakedColourAmount", 0.0)
     b_gloss = g.scalar("BakedGloss", 0.0)
@@ -442,6 +448,8 @@ return normalize(float3(N.xy * k, max(N.z, 0.05)));
     code = """
 // MGAC: G gloss, B occlusion
 float3 col = Base * Tint;
+// the skin's colour made real: a slow factor over the game's colour (v0.3; 1 where a material has no such map)
+col *= lerp(float3(1.0, 1.0, 1.0), Tone.rgb * 2.0, saturate(SkinColour));
 // sweat is a film first: the skin shines and is a little darker (and the film fills the furrows)
 float film = saturate(Wet);
 col *= lerp(float3(1.0, 1.0, 1.0), FlushTint, saturate(Flush)) * lerp(1.0, 0.92, film);
@@ -476,7 +484,7 @@ return col;
                         ("Bead", bead, "Bead"), ("BeadRim", bead, "Rim"), ("BeadRough", bead_rough, ""),
                         ("BC",) + b_colour["RGBA"], ("BW",) + b_wet["RGBA"], ("Water", water, "Water"), ("ColourAmount", b_tint, ""),
                         ("GlossAmount", b_gloss, ""), ("Veins", b_veins, ""), ("Thin", b_thin, ""), ("Scatter", scatter, ""),
-                        ("Baked", sw_baked, "")],
+                        ("Baked", sw_baked, ""), ("Tone",) + b_tone["RGB"], ("SkinColour", sw_colour, "")],
                  F3, [("Roughness", F1), ("AO", F1), ("Specular", F1), ("Through", F1)], "skin")
     g.out(c, "", "BaseColor")
     g.out(c, "Roughness", "Roughness")
@@ -778,10 +786,21 @@ def build_surface(d, name, kind):
         g.out(g.scalar("SpecularLevel", 0.5), "", "Specular")
         return g.finish()
     if kind == "masked":
+        # (Dither 1: a see-through layer of a wardrobe outfit - the blends keep the game's alpha-blended cloth as "hashed", cut
+        # at half it was solid: the bride's white stockings, 12-12; see build_armor)
         cut = g.scalar("Cutoff", 0.5)
-        clip = g.custom("return A * Tint - Cut + 0.3333;", [("A", base, "A"), ("Tint", tint, "A"), ("Cut", cut, "")], F1, desc="clip", x=-1100)
+        dither = g.scalar("Dither", 0.0)
+        clip = g.custom("""
+float a = A * Tint;
+if (Dither < 0.5)
+    return a - Cut + 0.3333;
+float n = InterleavedGradientNoise(Parameters.SvPosition.xy, ResolvedView.StateFrameIndexMod8);
+return a - n + 0.3333;
+""", [("A", base, "A"), ("Tint", tint, "A"), ("Cut", cut, ""), ("Dither", dither, "")], F1, desc="clip / dither", x=-1100)
+        shadow_clip = g.custom("return A * Tint - max(Cut, Dither * 0.5) + 0.3333;", [("A", base, "A"), ("Tint", tint, "A"),
+                                                                                     ("Cut", cut, ""), ("Dither", dither, "")], F1, desc="shadow: a plain cut", x=-1100)
     else:
-        clip = g.const(1.0, x=-1100)
+        clip = shadow_clip = g.const(1.0, x=-1100)
     seen = g.custom("""
 // the object's fade: each frame keeps the pixels whose noise is under what is left of it
 float keep = saturate(1.0 - Fade);
@@ -790,7 +809,7 @@ return keep > n ? Clip : 0.0;
 """, [("Fade", fade, ""), ("Clip", clip, "")], F1, desc="lens fade", x=-700)
     switch = g.node(unreal.MaterialExpressionShadowReplace, -450)
     mel.connect_material_expressions(seen, "", switch, "Default")
-    mel.connect_material_expressions(clip, "", switch, "Shadow")
+    mel.connect_material_expressions(shadow_clip, "", switch, "Shadow")
     g.out(switch, "", "OpacityMask")
     return g.finish()
 
@@ -861,7 +880,24 @@ return lerp(c, lifted, m);
     emis_col = g.vector("EmissionColor", (0, 0, 0, 1))
     g.out(g.custom("return E * C;", [("E", emis, "RGB"), ("C", emis_col, "")], F3, desc="emission"), "", "EmissiveColor")
     cut = g.scalar("Cutoff", 0.5)
-    g.out(g.custom("return A * Tint - Cut + 0.3333;", [("A", base, "A"), ("Tint", tint, "A"), ("Cut", cut, "")], F1, desc="clip"), "", "OpacityMask")
+    # The game's see-through layers (its _Surface 1: alpha-blended - 智谕者's fishnet, stockings, lace, veils, lenses; 78 of the
+    # outfit materials) are not cut by its alpha test: drawn whole they were opaque, the fishnet's holes black (user 12-12:
+    # "智谕者的衣服太黑了").  Dither 1: each frame keeps a pixel where its alpha beats a moving noise (as the hair's soft edges), the
+    # anti-aliasing averages the frames into the layer's see-through; the shadow pass takes a plain cut at half.
+    dither = g.scalar("Dither", 0.0)
+    clip = g.custom("""
+float a = A * Tint;
+if (Dither < 0.5)
+    return a - Cut + 0.3333;
+float n = InterleavedGradientNoise(Parameters.SvPosition.xy, ResolvedView.StateFrameIndexMod8);
+return a - n + 0.3333;
+""", [("A", base, "A"), ("Tint", tint, "A"), ("Cut", cut, ""), ("Dither", dither, "")], F1, desc="clip / dither", x=-700)
+    shadow = g.custom("return A * Tint - max(Cut, Dither * 0.5) + 0.3333;", [("A", base, "A"), ("Tint", tint, "A"), ("Cut", cut, ""),
+                                                                            ("Dither", dither, "")], F1, desc="shadow: a plain cut", x=-700)
+    switch = g.node(unreal.MaterialExpressionShadowReplace, -450)
+    mel.connect_material_expressions(clip, "", switch, "Default")
+    mel.connect_material_expressions(shadow, "", switch, "Shadow")
+    g.out(switch, "", "OpacityMask")
     return g.finish()
 
 
@@ -996,6 +1032,34 @@ def classify(name, d):
     return "lit"
 
 
+_GAME_SURFACE = None
+
+
+def game_surface(name):
+    """The game's _Surface of a material (1: alpha-blended, see-through) by its name - a wardrobe outfit's "<name>@<outfit>" or an
+    instance's "<name>_on_<body>" by the name before; None where the game's material data (ROE_HQ_CACHE) does not know it."""
+    global _GAME_SURFACE
+    if _GAME_SURFACE is None:
+        import glob
+        import json
+        _GAME_SURFACE = {}
+        cache = os.environ.get("ROE_HQ_CACHE", r"E:\game_export\RiseOfEros\_meta\_hq_materials")
+        for path in glob.glob(os.path.join(cache, "*.json")):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                continue
+            for n, m in data.get("materials", {}).items():
+                if "@" in n:
+                    continue
+                v = float(m.get("floats", {}).get("_Surface", 0.0))
+                for key in (n, safe_name(n)):
+                    _GAME_SURFACE[key] = max(_GAME_SURFACE.get(key, 0.0), v)
+    base = name.split("@")[0].split("_on_")[0]
+    return _GAME_SURFACE.get(base, _GAME_SURFACE.get(safe_name(base)))
+
+
 def safe_name(name):
     return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in name)
 
@@ -1075,6 +1139,9 @@ def make_instance(name, d, lookup, masters, folder):
                 scalar("BakedSweat", look["sweat"])
         if baked.get("m") is not None:
             mel.set_material_instance_texture_parameter_value(mi, "BakedOwn", baked["m"])
+        if baked.get("t") is not None:
+            # (the skin's colour made real - tone.py; the switch's v0.3 shows it)
+            mel.set_material_instance_texture_parameter_value(mi, "BakedTone", baked["t"])
         if d.get("uv_cm"):
             scalar("UvCm", d["uv_cm"])
             if masters.get("_sweat") is not None:
@@ -1147,6 +1214,8 @@ def make_instance(name, d, lookup, masters, folder):
         scalar("MetalSaturation", ARMOR_LOOK["metal_saturation"])
         # no cut where the game does not test the alpha
         scalar("Cutoff", f.get("_Cutoff", 0.5) if f.get("_EnableAlphaTest", 0.0) > 0.5 or "_ALPHATEST_ON" in d.get("keywords", []) else 0.0)
+        # the game's alpha-blended layers (_Surface 1): see-through by a dither of the alpha (build_armor)
+        scalar("Dither", 1.0 if f.get("_Surface", 0.0) > 0.5 or (game_surface(name) or 0.0) > 0.5 else 0.0)
         e = c.get("_EmissionColor", [0, 0, 0, 1])
         if max(e[:3]) > 0.0 and f.get("_EnableEmission", 1.0) > 0.5:
             if not tex("EmissionMap", "_EmissionMap"):
@@ -1172,6 +1241,8 @@ def make_instance(name, d, lookup, masters, folder):
             vector("EmissionColor", (e[0], e[1], e[2], 1.0))       # an HDR colour: stored linear
         if kind == "masked":
             scalar("Cutoff", f.get("_Cutoff", 0.5))
+            # a wardrobe outfit's cloth the game draws see-through (its blend keeps it "hashed": cut at half, solid)
+            scalar("Dither", 1.0 if (game_surface(name) or 0.0) > 0.5 else 0.0)
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, only_if_is_dirty=False)
     return mi, kind

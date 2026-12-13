@@ -31,6 +31,11 @@ NAMES = {"a": "伊娜丝", "b": "卡蒂雅", "c": "深月美咲", "d": "艾琳",
 FACE_FROM = {"fiona": [0.15, 1, -0.1]}
 ORDER = "agjmbcdefhikl"
 ROOMS = {"10": "书房"}                                # room 10 is the round study ("shu fang")
+# The suit each eros posture is the intimate scene of - the game's ItemName suit_<name>_posture_<N>_name = "<suit> 亲密3"
+# (memory roe-names-letters-water).  A character's page is by suit (user 12-13: "菜单的结构也调整下" -> "按服装分组"): one card
+# a suit, with its battle showcase and its room when there are; the battles' labels are their suits' names already.
+POSTURE_SUITS = {"a": {1: "智谕者", 2: "逐理者", 3: "福音者", 4: "圣誓者", 5: "洁律者", 6: "时御者", 7: "窜影者", 8: "审音者",
+                       11: "圣狩者", 15: "噬界者", 19: "夺心者", 20: "嫉妒女神", 21: "探秘者", 28: "狱恋者"}}
 SHOTS = {
     # her showcase pose from the front, full length; then her face
     "showcase": [{"name": "_show", "phase": 1, "seconds": 3.0, "yaw": 15, "y": 0.5, "zoom": 1.05, "cmd": "r.ExposureOffset 0.3"},
@@ -110,6 +115,29 @@ def crop(path, aspect, size):
     return im.crop(box).resize(size, Image.LANCZOS)
 
 
+def suits_of(c):
+    """A character's suits, as her page shows them: first the suits she has a battle of (with their room when there is one),
+    then the rooms of the others by posture.  {"name", "sub" (the room's "zi shi N · room"), "image" (upright, 3:4),
+    "battle" / "room": the entry}."""
+    out, by = [], {}
+    for b in c["battles"]:
+        s = {"name": b["label"], "sub": "", "image": b.get("image", -1), "battle": b}
+        out.append(s)
+        by[b["label"]] = s
+    for r in c["rooms"]:
+        name = r.get("suit") or r["label"]
+        s = by.get(name)
+        if s is None:
+            s = {"name": name, "image": r.get("tall", -1)}
+            out.append(s)
+            by[name] = s
+        s["room"] = r
+        s["sub"] = r["label"]
+        if s.get("image", -1) < 0:
+            s["image"] = r.get("tall", -1)
+    return out
+
+
 def main():
     reshoot = "--reshoot" in sys.argv
     entries = slices()
@@ -134,14 +162,21 @@ def main():
                 c["image"] = add_image(e["slice"] + "_face", crop(face, 3 / 4, (600, 800)))
             c["battles"].append(item)
         else:
+            m = re.match(r"eros(\d+)_", e["slice"])
+            item["posture"] = int(m.group(1)) if m else 0
+            item["suit"] = POSTURE_SUITS.get(e["letter"], {}).get(item["posture"], "")
             room = os.path.join(d, "menu_room.png")
             if os.path.isfile(room):
                 item["image"] = add_image(e["slice"] + "_room", crop(room, 16 / 9, (640, 360)))
+                # (and upright, as a suit's card shows it: the middle of the room's opening view - the couple)
+                item["tall"] = add_image(e["slice"] + "_roomtall", crop(room, 3 / 4, (600, 800)))
             c["rooms"].append(item)
     for c in chars.values():
         # a character with rooms only: the first room's picture on her card
         if c["image"] < 0:
             c["image"] = next((x.get("image", -1) for x in c["battles"] + c["rooms"] if x.get("image", -1) >= 0), -1)
+        c["rooms"].sort(key=lambda r: r.get("posture", 0))
+        c["suits"] = suits_of(c)
     menu = {"title": TITLE, "characters": list(chars.values()), "images": images}
     with open(os.path.join(OUT, "menu.json"), "w", encoding="utf-8") as f:
         json.dump(menu, f, ensure_ascii=False, indent=1)
@@ -149,7 +184,8 @@ def main():
         len(chars), sum(len(c["battles"]) for c in chars.values()), sum(len(c["rooms"]) for c in chars.values()), len(images),
         os.path.join(OUT, "menu.json")))
     for c in chars.values():
-        print("   %s: %s | %s" % (c["name"], ", ".join(x["label"] for x in c["battles"]) or "-", ", ".join(x["label"] for x in c["rooms"]) or "-"))
+        print("   %s: %s" % (c["name"], ", ".join("%s(%s)" % (s["name"], "+".join(t for k, t in (("battle", "战斗"), ("room", "密室")) if k in s))
+                                               for s in c["suits"]) or "-"))
 
 
 if __name__ == "__main__":

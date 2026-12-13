@@ -111,10 +111,12 @@ public:
 	float WetHeld = -1.f;
 	float FlushHeld = -1.f;
 
-	/** Which skin is shown (key N, the panel's button, a shot's "skin"): 2 a skin pack's maps drawn into the bodies' own
-	 *  layout, where a material has them (v0.2); 1 the tiled relief and the beads alone (v0.1); 0 as the game's own
-	 *  materials say.  The skin materials read it from MPC_Mishi (SkinBaked, SkinRelief). */
-	int32 SkinVersion = 2;
+	/** Which skin is shown (key N, the panel's button, a shot's "skin"): 3 its colour made real as well (v0.3, 12-13: a slow
+	 *  colour factor per material, Tools/skin_transfer/tone.py - a measured skin's tone with the pack's photographed regional
+	 *  colour - where a material has one); 2 a skin pack's maps drawn into the bodies' own layout, where a material has them
+	 *  (v0.2); 1 the tiled relief and the beads alone (v0.1); 0 as the game's own materials say.  The skin materials read it
+	 *  from MPC_Mishi (SkinColour, SkinBaked, SkinRelief). */
+	int32 SkinVersion = 3;
 
 	/** Which hair is shown (key J, the panel's button, a shot's "hair"; user 12-11: "1" - the hair): 2 the maps four times
 	 *  larger under Unreal's own hair shading (Marschner's lobes: a white highlight, a coloured second one, light through

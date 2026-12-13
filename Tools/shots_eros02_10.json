@@ -1,0 +1,11 @@
+[
+  {"name": "01_game", "phase": 0, "at": 2.0, "seconds": 1.5, "yaw": 0, "y": -1, "zoom": 1.0},
+  {"name": "02_side", "at": 2.0, "seconds": 1.0, "yaw": 90, "y": 0.5, "zoom": 1.1},
+  {"name": "03_front", "at": 2.0, "seconds": 1.0, "yaw": 180, "y": 0.5, "zoom": 1.1},
+  {"name": "04_other", "at": 2.0, "seconds": 1.0, "yaw": 270, "y": 0.5, "zoom": 1.1},
+  {"name": "05_wide", "at": 2.0, "seconds": 1.0, "yaw": 45, "y": 0.65, "zoom": 2.2},
+  {"name": "06_face", "at": 2.0, "seconds": 1.0, "bone": "Bip001-Head", "offset_local": [6, -6, 0], "from": [0.25, -1, 0.5], "distance": 50},
+  {"name": "07_p2", "phase": 1, "seconds": 3.0, "yaw": 120, "y": 0.55, "zoom": 1.0},
+  {"name": "08_p3", "phase": 2, "seconds": 3.0, "yaw": 240, "y": 0.55, "zoom": 1.0},
+  {"name": "09_p4", "phase": 3, "seconds": 3.0, "yaw": 300, "y": 0.6, "zoom": 1.0}
+]

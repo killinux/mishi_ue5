@@ -661,7 +661,7 @@ def step_materials(slice_data, room_materials, her, him):
             if other != name and os.path.isfile(os.path.join(baked_dir, "on_" + other, "%s_hm_n.png" % name)):
                 where, tag = os.path.join(baked_dir, "on_" + other), "_on_" + mishi_materials.safe_name(other)
                 break
-        for key, role in (("n", "normal"), ("c", "linear"), ("w", "linear"), ("wn", "normal"), ("m", "linear")):
+        for key, role in (("n", "normal"), ("c", "linear"), ("w", "linear"), ("wn", "normal"), ("m", "linear"), ("t", "linear")):
             f = os.path.join(where, "%s_hm_%s.png" % (name, key))
             if not os.path.isfile(f):
                 continue

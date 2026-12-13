@@ -74,6 +74,9 @@ public:
 	/** ... and the stage's height fog under a sky of ours: density x, height falloff (below 0: its own), max opacity. */
 	UFUNCTION(Exec)
 	void MishiSkyFog(float DensityScale = -99.f, float Falloff = -99.f, float MaxOpacity = -99.f);
+	/** Which helper bones of a worn body go by its own rig (UMishiDress::HelperMode): 1 default (those she has not), 2 hers too, 0 none. */
+	UFUNCTION(Exec)
+	void MishiDressHelpers(int32 Mode = 1);
 
 	/** A photo of what is on the screen (user 12-11: "2" - 拍照模式; key P, the panel's 拍照): the scene is held, the path tracer
 	    adds Samples samples a pixel (soft shadows of the real lamp sizes, light through skin, true depth of field) and its

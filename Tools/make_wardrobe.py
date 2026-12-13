@@ -36,7 +36,7 @@ SUITS = {"a01": "逐理者", "a02": "圣誓者", "a03": "时御者", "a04": "智
          "j07": "彼岸毒花", "j08": "赤血霸王", "j09": "御血暗姬", "j10": "深渊攫取",
          "m01": "晓世之愈", "m02": "寂静之冕", "m03": "净世羽裳"}
 # her nude body: Inase's is her eros slices' (Unity's), the others' the game export's nude of their first suit
-NUDE = {"a": "/Game/Mishi/eros04_10/Female/female.female"}
+NUDE = {"a": "/Game/Mishi/eros04_10/Female/female_battle.female_battle"}
 
 
 def wardrobe():

@@ -237,16 +237,31 @@ def find_mesh(meshes, node):
     return None
 
 
-def place_room(eas, meshes, instances, placements, warn):
-    placed, missing = 0, set()
+def place_room(eas, meshes, instances, placements, warn, props=()):
+    """The room's placements.  A posture's still props come with them (slice.json "props", their placements' paths under the
+    prop's name - eros28's wooden wall): in a folder of their own, tagged MishiProp, and the camera does not back away from them,
+    as it does not from the couple - they are part of the act (the game's own start view of eros28 looks at her face with the
+    wall right behind her; backing away from the wall put the camera on his side, looking at the room's wall)."""
+    props = set(props or ())
+    placed, missing, prop_parts = 0, set(), 0
     for p in placements:
         mesh = find_mesh(meshes, p["mesh"])
         if mesh is None:
             missing.add(p["mesh"])
             continue
-        a = spawn(eas, unreal.StaticMeshActor, ue_pos(p["position"]), ue_quat(p["rotation"]).rotator(), p["name"], "Mishi/Room")
+        is_prop = bool(props) and p.get("path", "").split("/")[0] in props
+        a = spawn(eas, unreal.StaticMeshActor, ue_pos(p["position"]), ue_quat(p["rotation"]).rotator(), p["name"],
+                  "Mishi/Props" if is_prop else "Mishi/Room")
         comp = a.get_editor_property("static_mesh_component")
         comp.set_static_mesh(mesh)
+        if is_prop:
+            # (a StaticMeshActor's component takes the mesh asset's collision unless told not to - then the response set
+            # here is dropped when the level loads: it read back "block")
+            comp.set_editor_property("use_default_collision", False)
+            comp.set_collision_profile_name("BlockAll")
+            comp.set_collision_response_to_channel(unreal.CollisionChannel.ECC_CAMERA, unreal.CollisionResponseType.ECR_IGNORE)
+            a.set_editor_property("tags", [unreal.Name("MishiProp")])
+            prop_parts += 1
         a.set_actor_scale3d(ue_scale(p["scale"]))
         for i, mname in enumerate(p.get("materials", [])):
             mi = instances.get(mname) if mname else None
@@ -257,6 +272,10 @@ def place_room(eas, meshes, instances, placements, warn):
         placed += 1
     if missing:
         warn("room: no mesh for %d nodes, e.g. %s" % (len(missing), sorted(missing)[:5]))
+    if props:
+        log("props %s: %d placements (the camera passes them)" % (", ".join(sorted(props)), prop_parts))
+        if not prop_parts:
+            warn("props %s listed but none of the placements is theirs" % sorted(props))
     return placed
 
 
@@ -806,7 +825,8 @@ def build_level(map_path, slice_name, slice_text, slice_data, placements, meshes
                 check_mesh, warn, source_dir=None, fx_materials=None):
     use_look(slice_data)
     les, eas = open_level(map_path)
-    placed = place_room(eas, meshes, instances, placements, warn)
+    placed = place_room(eas, meshes, instances, placements, warn,
+                        [p["name"] for p in slice_data.get("props", []) if p.get("with_room")])
     lights = place_lights(eas, slice_data.get("lights", []), slice_data["anchor"], warn, slice_data.get("sky"))
     place_environment(eas, slice_data, "/Game/Mishi/Materials", "/Game/Mishi/" + slice_name, warn, source_dir)
     couple = place_couple(eas, slice_name, slice_text, slice_data, her, her_anims, him, his_anims, sounds, masters, instances, warn, fx_materials)

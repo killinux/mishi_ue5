@@ -68,11 +68,14 @@ def main():
 
     # the target: every triangle of the material, with its corners' UVs
     d = mishi_fbx.meshes(fbx)
+    # (a file that comes out a hundred times too large - the wardrobe outfits' female.fbx: read at 1/100, as fit.py does)
+    ys = [p[1] for m in d["meshes"] for p in m["vertices"]]
+    k_ = 0.01 if ys and max(ys) - min(ys) > 1000.0 else 1.0
     P, UV, base_normals = [], [], []
     for m in d["meshes"]:
         if material not in m["materials"]:
             continue
-        verts = np.array([to_blender(p) for p in m["vertices"]], np.float64)
+        verts = np.array([to_blender([c * k_ for c in p]) for p in m["vertices"]], np.float64)
         # smooth normals over the whole mesh (its other materials too: the skin goes on under an armour's edge)
         tris_all = []
         for poly in m["polygons"]:

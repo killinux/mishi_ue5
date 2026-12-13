@@ -28,6 +28,7 @@ namespace
 	const FLinearColor Accent(0.95f, 0.50f, 0.32f, 1.f);       // the panel's "on" colour
 	const FLinearColor Card(0.11f, 0.11f, 0.13f, 0.94f);
 	const FLinearColor CardHover(0.36f, 0.18f, 0.12f, 0.97f);
+	const FLinearColor Inner(0.22f, 0.22f, 0.25f, 1.f);          // a button on a card
 	const FLinearColor Ground(0.03f, 0.03f, 0.04f, 1.f);
 	const FVector2D Design(1920.f, 1080.f);
 }
@@ -99,6 +100,51 @@ void SMishiMenu::Construct(const FArguments& InArgs)
 					};
 					Read(O, TEXT("battles"), C.Battles);
 					Read(O, TEXT("rooms"), C.Rooms);
+					auto ReadOne = [](const TSharedPtr<FJsonObject>& Obj, const TCHAR* Key, FEntry& Out)
+					{
+						const TSharedPtr<FJsonObject>* E = nullptr;
+						if (!Obj->TryGetObjectField(Key, E) || !E || !E->IsValid())
+							return;
+						(*E)->TryGetStringField(TEXT("label"), Out.Label);
+						(*E)->TryGetStringField(TEXT("map"), Out.Map);
+						double Img = -1.0;
+						if ((*E)->TryGetNumberField(TEXT("image"), Img))
+							Out.Image = int32(Img);
+					};
+					const TArray<TSharedPtr<FJsonValue>>* SuitList = nullptr;
+					if (O->TryGetArrayField(TEXT("suits"), SuitList))
+						for (const TSharedPtr<FJsonValue>& SV : *SuitList)
+						{
+							const TSharedPtr<FJsonObject> SO = SV->AsObject();
+							if (!SO.IsValid())
+								continue;
+							FSuit& S = C.Suits.AddDefaulted_GetRef();
+							SO->TryGetStringField(TEXT("name"), S.Name);
+							SO->TryGetStringField(TEXT("sub"), S.Sub);
+							double Img = -1.0;
+							if (SO->TryGetNumberField(TEXT("image"), Img))
+								S.Image = int32(Img);
+							ReadOne(SO, TEXT("battle"), S.Battle);
+							ReadOne(SO, TEXT("room"), S.Room);
+						}
+					// (a list made before the suits: every battle and every room a card of its own)
+					if (C.Suits.Num() == 0)
+					{
+						for (const FEntry& B : C.Battles)
+						{
+							FSuit& S = C.Suits.AddDefaulted_GetRef();
+							S.Name = B.Label;
+							S.Image = B.Image;
+							S.Battle = B;
+						}
+						for (const FEntry& R : C.Rooms)
+						{
+							FSuit& S = C.Suits.AddDefaulted_GetRef();
+							S.Name = R.Label;
+							S.Image = R.Image;
+							S.Room = R;
+						}
+					}
 				}
 		}
 	}
@@ -193,6 +239,7 @@ void SMishiMenu::ShowCharacter(int32 Index)
 {
 	Current = Chars.IsValidIndex(Index) ? Index : INDEX_NONE;
 	HoveredCard = INDEX_NONE;
+	HoveredSuit = INDEX_NONE;
 	HoveredMap.Empty();
 	BigImage = Current != INDEX_NONE ? Chars[Current].Image : INDEX_NONE;
 	if (Page.IsValid())
@@ -283,30 +330,71 @@ TSharedRef<SWidget> SMishiMenu::ListPage()
 		];
 }
 
-TSharedRef<SWidget> SMishiMenu::Entry(const FEntry& E, bool bRoom)
+TSharedRef<SWidget> SMishiMenu::SuitCard(const FSuit& S, int32 SuitIndex)
 {
-	const FVector2D Size = bRoom ? FVector2D(288.f, 162.f) : FVector2D(162.f, 216.f);
-	const FString Map = E.Map;
-	const int32 Image = E.Image;
+	// one suit: its picture (upright), its name, the room's "zi shi N \u00B7 room" under it, and a button for each scene it has -
+	// "zhan dou" (its battle showcase) / "mi shi" (its eros room).  A click on the card itself opens the first of them.
+	const float W = 150.f, H = 200.f;
+	const int32 Image = S.Image;
+	const FString First = !S.Battle.Map.IsEmpty() ? S.Battle.Map : S.Room.Map;
+	TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox);
+	auto Add = [this, &Buttons, SuitIndex, Image](const FEntry& E, const FText& Label)
+	{
+		if (E.Map.IsEmpty())
+			return;
+		const FString Map = E.Map;
+		Buttons->AddSlot()
+		.FillWidth(1.f)
+		.Padding(FMargin(2.f, 0.f))
+		[
+			SNew(SBox).HeightOverride(34.f)
+			[
+				SNew(SButton)
+				.IsFocusable(false)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ButtonColorAndOpacity_Lambda([this, Map]() { return FSlateColor(HoveredMap == Map ? Accent : Inner); })
+				.OnHovered_Lambda([this, Map, SuitIndex, Image]() { HoveredMap = Map; HoveredSuit = SuitIndex; if (Image != INDEX_NONE) BigImage = Image; })
+				.OnUnhovered_Lambda([this, Map]() { if (HoveredMap == Map) HoveredMap.Empty(); })
+				.OnClicked_Lambda([this, Map]() { if (Owner.IsValid()) Owner->Go(Map, Current); return FReply::Handled(); })
+				[
+					SNew(STextBlock).Font(Font(15)).ColorAndOpacity(Ink).Text(Label)
+				]
+			]
+		];
+	};
+	Add(S.Battle, MISHI_TEXT("\u6218\u6597"));          // "zhan dou"
+	Add(S.Room, MISHI_TEXT("\u5BC6\u5BA4"));            // "mi shi"
 	return SNew(SButton)
 		.IsFocusable(false)
 		.ContentPadding(FMargin(6.f))
-		.ButtonColorAndOpacity_Lambda([this, Map]() { return FSlateColor(HoveredMap == Map ? CardHover : Card); })
-		.OnHovered_Lambda([this, Map, Image]() { HoveredMap = Map; BigImage = Image != INDEX_NONE ? Image : BigImage; })
-		.OnUnhovered_Lambda([this, Map]() { if (HoveredMap == Map) HoveredMap.Empty(); })
-		.OnClicked_Lambda([this, Map]() { if (Owner.IsValid()) Owner->Go(Map, Current); return FReply::Handled(); })
+		.ButtonColorAndOpacity_Lambda([this, SuitIndex]() { return FSlateColor(HoveredSuit == SuitIndex ? CardHover : Card); })
+		.OnHovered_Lambda([this, SuitIndex, Image]() { HoveredSuit = SuitIndex; if (Image != INDEX_NONE) BigImage = Image; })
+		.OnUnhovered_Lambda([this, SuitIndex]() { if (HoveredSuit == SuitIndex) HoveredSuit = INDEX_NONE; })
+		.OnClicked_Lambda([this, First]() { if (Owner.IsValid() && !First.IsEmpty()) Owner->Go(First, Current); return FReply::Handled(); })
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(SBox).WidthOverride(Size.X).HeightOverride(Size.Y)
+				SNew(SBox).WidthOverride(W).HeightOverride(H)
 				[
-					SNew(SImage).Image(Brush(E.Image))
+					SNew(SImage).Image(Brush(S.Image))
 				]
 			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 8.f, 0.f, 4.f))
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 8.f, 0.f, 0.f))
 			[
-				SNew(STextBlock).Font(Font(16)).ColorAndOpacity(Ink).Text(FText::FromString(E.Label))
+				SNew(STextBlock).Font(Font(17, true)).ColorAndOpacity(Ink).Text(FText::FromString(S.Name))
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 2.f, 0.f, 6.f))
+			[
+				SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Dim).Text(FText::FromString(S.Sub.IsEmpty() ? FString(TEXT(" ")) : S.Sub))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).WidthOverride(W)
+				[
+					Buttons
+				]
 			]
 		];
 }
@@ -315,33 +403,41 @@ TSharedRef<SWidget> SMishiMenu::CharacterPage(int32 Index)
 {
 	const FChar& C = Chars[Index];
 	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox);
-	Right->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 22.f))
+	Right->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 4.f))
 	[
 		SNew(STextBlock).Font(Font(44, true)).ColorAndOpacity(Ink).Text(FText::FromString(C.Name))
 	];
-	auto Section = [this, Right](const FText& Head, const TArray<FEntry>& List, bool bRoom, const FText& None)
+	// "N tao fu zhuang \u00B7 zhan dou N \u00B7 mi shi N"
+	Right->AddSlot().AutoHeight().Padding(FMargin(2.f, 0.f, 0.f, 18.f))
+	[
+		SNew(STextBlock).Font(Font(16)).ColorAndOpacity(Dim)
+		.Text(FText::Format(MISHI_TEXT("{0} \u5957\u670D\u88C5 \u00B7 \u6218\u6597 {1} \u00B7 \u5BC6\u5BA4 {2}"),
+			FText::AsNumber(C.Suits.Num()), FText::AsNumber(C.Battles.Num()), FText::AsNumber(C.Rooms.Num())))
+	];
+	if (C.Suits.Num() == 0)
 	{
-		Right->AddSlot().AutoHeight().Padding(FMargin(0.f, 18.f, 0.f, 10.f))
+		// "ta hai mei you chang jing"
+		Right->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(16)).ColorAndOpacity(Dim).Text(MISHI_TEXT("\u5979\u8FD8\u6CA1\u6709\u573A\u666F"))];
+	}
+	else
+	{
+		// the suits as cards, six a row, scrolled when they do not fit the page
+		TSharedRef<SWrapBox> Wrap = SNew(SWrapBox).PreferredSize(1070.f);
+		for (int32 I = 0; I < C.Suits.Num(); ++I)
+			Wrap->AddSlot().Padding(FMargin(0.f, 0.f, 14.f, 14.f))[SuitCard(C.Suits[I], I)];
+		Right->AddSlot().AutoHeight()
 		[
-			SNew(STextBlock).Font(Font(22, true)).ColorAndOpacity(Accent).Text(Head)
-		];
-		if (List.Num() == 0)
-		{
-			Right->AddSlot().AutoHeight().Padding(FMargin(2.f, 0.f, 0.f, 6.f))
+			SNew(SBox).MaxDesiredHeight(700.f)
 			[
-				SNew(STextBlock).Font(Font(16)).ColorAndOpacity(Dim).Text(None)
-			];
-			return;
-		}
-		TSharedRef<SWrapBox> Wrap = SNew(SWrapBox).PreferredSize(1040.f);
-		for (const FEntry& E : List)
-			Wrap->AddSlot().Padding(FMargin(0.f, 0.f, 14.f, 14.f))[Entry(E, bRoom)];
-		Right->AddSlot().AutoHeight()[Wrap];
-	};
-	// "zhan dou zhan shi" / "mi shi" / "ta hai mei you mi shi chang jing"
-	Section(MISHI_TEXT("\u6218\u6597\u5C55\u793A"), C.Battles, false, MISHI_TEXT("\u5979\u8FD8\u6CA1\u6709\u6218\u6597\u5C55\u793A"));
-	Section(MISHI_TEXT("\u5BC6\u5BA4"), C.Rooms, true, MISHI_TEXT("\u5979\u8FD8\u6CA1\u6709\u5BC6\u5BA4\u573A\u666F"));
-	Right->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(FMargin(0.f, 34.f, 0.f, 0.f))
+				SNew(SScrollBox)
+				+ SScrollBox::Slot()
+				[
+					Wrap
+				]
+			]
+		];
+	}
+	Right->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(FMargin(0.f, 24.f, 0.f, 0.f))
 	[
 		// "fan hui" - back to the list
 		TextButton(MISHI_TEXT("\u8FD4\u56DE"), [this]() { Back(); }, 140.f)

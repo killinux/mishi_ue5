@@ -1,5 +1,6 @@
-// The menu's pages (Slate, no UMG asset): the characters as cards; a character's page with her battle showcases and her eros
-// rooms, the picture of what is under the cursor large beside them.  The whole is laid out for 1920 x 1080 and scaled to the window.
+// The menu's pages (Slate, no UMG asset): the characters as cards; a character's page with her suits as cards (user 12-13:
+// "按服装分组" - each suit's battle showcase and eros room on its card, "zhan dou" / "mi shi"), the picture of what is under the
+// cursor large beside them.  The whole is laid out for 1920 x 1080 and scaled to the window.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -35,6 +36,15 @@ private:
 		FString Map;
 		int32 Image = INDEX_NONE;
 	};
+	/** One suit on a character's page (user 12-13: "by suit"): its battle showcase and / or its eros room (Map empty: none). */
+	struct FSuit
+	{
+		FString Name;
+		FString Sub;                     // the room's "zi shi N · room"
+		int32 Image = INDEX_NONE;        // upright (3:4)
+		FEntry Battle;
+		FEntry Room;
+	};
 	struct FChar
 	{
 		FString Name;
@@ -42,6 +52,7 @@ private:
 		int32 Outfits = 0;               // how many outfits she can be put in (menu.json "outfits")
 		TArray<FEntry> Battles;
 		TArray<FEntry> Rooms;
+		TArray<FSuit> Suits;             // menu.json "suits"; made from the two lists above when an older list has none
 	};
 
 	TWeakObjectPtr<AMishiMenuController> Owner;
@@ -51,12 +62,13 @@ private:
 	FString Title;
 	int32 Current = INDEX_NONE;                     // whose page is shown
 	int32 HoveredCard = INDEX_NONE;                 // the card under the cursor on the list
+	int32 HoveredSuit = INDEX_NONE;                 // the suit card under the cursor on a page
 	FString HoveredMap;                             // the entry under the cursor on a page
 	int32 BigImage = INDEX_NONE;                    // what the page's large picture shows
 
 	const FSlateBrush* Brush(int32 Image) const;
 	TSharedRef<SWidget> ListPage();
 	TSharedRef<SWidget> CharacterPage(int32 Index);
-	TSharedRef<SWidget> Entry(const FEntry& E, bool bRoom);
+	TSharedRef<SWidget> SuitCard(const FSuit& S, int32 SuitIndex);
 	TSharedRef<SWidget> TextButton(const FText& Label, TFunction<void()> OnClick, float Width);
 };

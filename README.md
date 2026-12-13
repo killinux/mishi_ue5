@@ -8,15 +8,24 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 
 当前做完的切片：
 
-- **Ines（伊娜丝）eros15 × 房间 07**（`eros15_07`）—— 蜜室的一个场景。
-- **伊娜丝 eros06 × 房间 10**（`eros06_10`）—— 蜜室的第二个场景：6 号姿势（床上后入），10 号房间是四周书架、地球仪、
+- **Ines（伊娜丝）eros15 × 房间 07**（`eros15_07`）—— 蜜室的一个场景（15 号姿势 = 噬界者的"亲密3"）。
+- **伊娜丝 eros06 × 房间 10**（`eros06_10`）—— 蜜室的第二个场景：6 号姿势（时御者的，床上后入），10 号房间是四周书架、地球仪、
   书桌的圆形书房（游戏里叫"场景 11"）。启动：`powershell -File Tools\ue.ps1 play -Slice eros06_10`。
-- **伊娜丝 eros04 × 房间 10**（`eros04_10`）—— 4 号姿势（站立后入：她扶着床头弯腰，他站在身后），同一间书房。
+- **伊娜丝 eros04 × 房间 10**（`eros04_10`）—— 4 号姿势（圣誓者的，站立后入：她扶着床头弯腰，他站在身后），同一间书房。
   启动：`powershell -File Tools\ue.ps1 play -Slice eros04_10`。
+- **伊娜丝 eros28 × 房间 07**（`eros28_07`）—— 28 号姿势（狱恋者 a12 的；游戏把它放在编号 a14 的蜜室包里）：她弯腰卡在一扇带洞的木墙里，头和胸在墙这边，
+  他站在墙那边；木墙是这个姿势自带的道具（见"再加一个蜜室切片"里的"姿势自带的道具"）。
+  启动：`powershell -File Tools\ue.ps1 play -Slice eros28_07`。
+- **伊娜丝 · 圣狩者 eros11 × 房间 10**（`eros11_10`）—— 最新的服装圣狩者（a13，游戏 12-11 更新）的 11 号姿势：站着，他扶着她的腰，
+  她向后仰、双手反握脚踝。它的数据 12-11 才下发，装在 a06 的蜜室包里（`eros_naked_pc_a06`），而且只在下载缓存里（见下面
+  "再加一个蜜室切片"）。启动：`powershell -File Tools\ue.ps1 play -Slice eros11_10`。
 - **伊娜丝 a08 × 战斗舞台 s01**（`a08_s01`）—— 不是蜜室：金甲巨剑的 a08 站在城堡屋顶的战斗舞台上，
   按钮是她的战斗动作（按游戏的技能时间线复现），为的是把高清盔甲看清楚。见下面"展示切片"一节。
 - **伊娜丝 · 审音者 a06 × s01**（`a06_s01`）—— 同样的战斗场面：红旗袍和她的古琴（武器），三个技能是抛琴、踢击、抚琴。
   启动：`powershell -File Tools\ue.ps1 play -Slice a06_s01`。
+- **伊娜丝 · 圣狩者 a13 × s01**（`a13_s01`）—— 最新的服装（游戏 12-11 更新，`suit_Ines_13`）：红色圣诞战衣、白毛边长袖、白丝袜，
+  一把红金大刀；三个技能都是冰（技能 2 "寒锋破雪"、大招"寒锋制裁"：地面炸出一簇冰晶）。换装：审音者、嫉妒女神、无。
+  启动：`powershell -File Tools\ue.ps1 play -Slice a13_s01`。
 - **露妃 · 丰收圣女 g05 × s01**（`g05_s01`）—— 悬空坐着的女神：月桂光环、披帛、及地长发；技能是光球、麦苗、麦穗。
   启动：`powershell -File Tools\ue.ps1 play -Slice g05_s01`。
 - **琳恩 · 赤血霸王 j08 × s01**（`j08_s01`）—— 蕾丝黑衣、白披布、两件红黑长兵；大招旋身跃起再砸地。
@@ -43,6 +52,7 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 | `Tools/sheet.py` / `tour_audio.py` | 检查图拼版 / 巡游片的音轨合成 |
 | `Tools/install_dlss.py` | 把 NVIDIA 的 DLSS 插件从它的 zip 装进本工程的 `Plugins/`（可选，见"画质选项"） |
 | `Tools/hair_upscale.py` | 头发发片贴图 AI 放大 4 倍 -> `Import/_local/hair_x4/`（本地，不进仓库；见"头发"） |
+| `Tools/helper_table.py` / `weight_transfer.py` | 换身体：从身体自己的动作学辅助骨怎么跟关节走 / 把另一具身体手肘一带的蒙皮权重搬到一个副本上（见"第五种不同"） |
 | `Tools/make_sky_assets.py` | 动态天空的两个素材（云的材质实例、星空）：在开着的编辑器里跑；建关卡时也会建（见"动态天空"） |
 | `Tools/bench_table.py` / `shots_bench.json` | 各档画质的帧率：`ue.ps1 bench` 在**同一次运行**里轮流切换并计时；显卡被别的程序分走时也读得出可信的数（见"画质选项"） |
 | `Tools/still_noise.py` / `shots_noise.json` | 定住一个姿势连拍 N 帧，量画面自己的闪动和细节（比较抗锯齿 / 降噪方案用） |
@@ -112,10 +122,29 @@ powershell -File Tools\ue.ps1 build ; powershell -File Tools\ue.ps1 import
 切片的名字是 `eros<N>_<房间>`；然后编辑器开着跑 `python Tools\ue_remote.py Tools\import_slice.py <切片>`（全部步骤，约 2 分钟），
 `ue.ps1 shots -Slice <切片>` 出一组检查图，`ue.ps1 play -Slice <切片>` 运行。`eros06_10`、`eros04_10` 就是这样加的
 （Unity 导出各 10 分钟；第二个用的是调过灯的房间，除了机位表什么都没改）。
+**哪个姿势是哪套服装的**（12-12 查清）：游戏文本表 `ItemName` 的 `suit_<角色>_posture_<N>_name` 是"<服装名> 亲密3"
+（文本在 `%USERPROFILE%\AppData\LocalLow\Pinkcore\Rise of Eros\anvil\LOCALIZATION_DATASET`，msgpack）。**蜜室包的编号和服装编号
+对不上**：`eros_naked_pc_a14` 装的是 28 号 = 狱恋者（a12），`eros_naked_pc_a08` 装的是 15 号 = 噬界者（a11），圣狩者（a13）的 11 号
+在 `eros_naked_pc_a06` 里。伊娜丝：1 智谕者 · 2 逐理者 · 3 福音者 · 4 圣誓者 · 5 洁律者 · 6 时御者 · 7 窜影者 · 8 审音者 · 11 圣狩者 ·
+15 噬界者 · 19 夺心者 · 20 嫉妒女神 · 21 探秘者 · 28 狱恋者。姿势放在房间的哪儿看它自己的 `anchor_id`（11 号是家族通用的
+`Anchor_a01_0002`，哪个房间都能放；房间里的 `Anchor_a01_statue11` 不是它的）。
+**游戏更新后的新包在下载缓存**（`%USERPROFILE%\AppData\LocalLow\Pinkcore\Rise of Eros\AssetBundles`，不在安装目录）：mishi 的
+`cab_index.py`（`newest_copies()`）、`stage_bundles.py`、`stage_eros.py`、`ar_load.py` 都取两个目录里**最新的那份**；游戏更新过就重建
+索引（`python tools\cab_index.py build _work\cab_index.json`）。新姿势的音效在 `sfx_erosmode_pc_a01_nk_update_2.ab` 这类单独的包里，
+`stage_eros.py` 按 `sfx_erosmode_pc_<字母>01_nk*.ab` 收。新姿势的整条路（拆包 → 导入 → `eros_data.py` → Unity `BuildAll` →
+导出）：本地脚本 `python _work\scratch\rip_eros_chain.py a06 suit_Ines_posture_11 10`（12-12 跑一遍约 20 分钟；`BuildAll` 要把这个
+家族所有的蜜室包一起建——一次构建会先清空这个家族的姿势表，只建一个包，家族就只剩那一个姿势）。
 **一个角色有哪些姿势、各是什么样**：Unity 工程的 `python -I tools\pose_survey.py <家族字母>`（a = 伊娜丝）直接从游戏的动作数据里
 算每个姿势每一段里她怎么躺、他在她的哪一侧——游戏自带镜头的截图常常只拍到他的背，旁白表又是按序号而不是按姿势号对的，
-两样都靠不住。伊娜丝的背后位：4（站立）、5（背后抱起）、6（跪趴）、8（手推车）、28（卡在木墙里，带道具——导出流程还不带道具）、
+两样都靠不住。伊娜丝的背后位：4（站立）、5（背后抱起）、6（跪趴）、8（手推车）、28（卡在木墙里，带道具）、
 15 和 21（她在上面背对他）。
+**姿势自带的道具**（12-12 加的，28 号的木墙 `pc_a01_e28_toy06`：两块不动的网格——门板和她趴着的黑色垫子）：Unity 导出把
+**不动的**道具（游戏里没有动作片段的）按游戏的摆法放好——房间里这个姿势的锚点上、和两个人同一个原点——跟房间一起写进
+`room.fbx` / `room_instances.json`（摆放的 `path` 以道具名开头），`slice.json` 的 `props` 列出它们。UE 导入把它们放进
+`Mishi/Props` 文件夹、打上 `MishiProp` 标签，**相机不躲它们**，和不躲两个人一样：游戏的开场镜头正对她的脸，木墙就在她身后，
+而镜头的目标点在墙的另一侧（他那边，离门板中线约 27 cm）——躲墙的话相机会退到他那一侧，开场只看见房间的墙。（StaticMeshActor
+默认用网格资源自带的碰撞，要先关掉 `use_default_collision` 再改相机通道，否则存下来读回还是"阻挡"。）会动的道具（有动作片段的）
+暂不导出，日志里会说。
 要自己动手的只有两处：机位表（`Tools/shots_<切片>.json`——通用那张是给仰卧的姿势配的，趴着的姿势有的机位会钻到床下），
 和**房间的灯**（`mishi_look.py` 的 `LOOK_ROOMS`，见"灯光"一节：每个房间烘焙时用的灯不一样）。皮肤包的烘焙图按材质名自动带上。
 
@@ -164,6 +193,14 @@ Unity 点 `(x, y, z)` 米 → UE `(-x, z, y) × 100` 厘米；四元数 `(x, y, 
 | `M_Mishi_Flat` / `_Hidden` | 游戏的剪影 / 还没移植的 Effect 层 |
 
 Unity 材质颜色是 sRGB，转成线性；HDR 自发光保持线性。法线贴图翻转绿色通道；遮罩贴图线性。
+
+**游戏里半透明的衣物**（12-12 用户："智谕者的衣服太黑了"）：游戏把渔网、丝袜、蕾丝、头纱、镜片画成 alpha 混合（材质的
+`_Surface` 1），不做 alpha 测试。盔甲母材质原来只在 alpha 测试打开时才按 alpha 挖空——这些层就成了实心的，智谕者整件渔网衣变成
+黑亮的一片（网眼里本来就是深色）。衣柜里的服装（Blender 导出）同样：blend 把它们存成 "hashed"，`wardrobe_export.py` 当成按一半裁切，
+新娘的白丝袜成了实心。现在两个母材质（`M_Mishi_Armor`、`M_Mishi_Masked`）都有 `Dither`：每帧按 alpha 和一张随帧移动的噪声保留像素
+（和头发的软边一样），抗锯齿把几帧平均成半透明；阴影那一遍按一半裁切（不闪）。打开与否只看游戏自己的材质数据
+（`mishi_materials.game_surface`：去掉衣柜的 `@<服装>` 后缀按名字查 `_hq_materials`），新导入的自动设置；已经导入的用
+`python Tools\ue_remote.py Tools\armor_dither.py` 一次补上（12-12：33 个半透明、236 个实心）。
 母材质必须勾上 SkeletalMesh + MorphTargets 的 usage，否则 `-game` 里画成灰色默认材质。
 
 ### 皮肤和头发的近景（`mishi_materials.py` 的 `SKIN_LOOK` / `HAIR_LOOK`）
@@ -296,11 +333,40 @@ Unity 材质颜色是 sRGB，转成线性；HDR 自发光保持线性。法线�
       落在他肚脐下方 3 cm，在肤色细节里只剩 1 %，看不出。
     - **他的眼球**见"踩过的坑"：它们和皮肤在同一个材质槽里，第一次对应因此整个作废。
   - 贴图都是别人的作品：只在本机（`Import/_local/`、`_work/` 不进仓库）。
-- **三档皮肤，运行时切换**（`AMishiCouple::SkinVersion`，键 N / 面板"皮肤" / 机位表 `skin`）：**2 = v0.2** 皮肤包烘进来的
+- **四档皮肤，运行时切换**（`AMishiCouple::SkinVersion`，键 N / 面板"皮肤" / 机位表 `skin`）：**3 = v0.3** 在 v0.2 之上把
+  **肤色**也换成真实的（见下一条；材质有这张图的话，没有的材质和 v0.2 一样）；**2 = v0.2** 皮肤包烘进来的
   贴图（材质有的话）+ 减弱的平铺纹理 + 包里的汗流水珠；**1 = v0.1** 只有平铺的细纹毛孔和均匀小汗珠；**0 = 原版** 游戏自己的细节法线、
-  没有汗珠（汗膜和潮红还在）。材质里是 `MPC_Mishi` 的两个开关 `SkinBaked` / `SkinRelief`，实例里同时存着三档各自的数值
-  （`BakedTile`、`BakedBeads`、`ReliefOn`、游戏的 `DetailStrength`），所以切换不用重建任何东西。对比图也这样拍：同一个机位表里
-  写 `"skin": 2` / `1` / `0`。
+  没有汗珠（汗膜和潮红还在）。材质里是 `MPC_Mishi` 的三个开关 `SkinColour` / `SkinBaked` / `SkinRelief`，实例里同时存着各档的数值
+  （`BakedTone`、`BakedTile`、`BakedBeads`、`ReliefOn`、游戏的 `DetailStrength`），所以切换不用重建任何东西。对比图也这样拍：同一个
+  机位表里写 `"skin": 3` / `2` / `1` / `0`。
+- **v0.3 真实肤色（12-13 样本，用户："人物皮肤颜色还能再想办法真实一点么"；`Tools/skin_transfer/tone.py`，本地，可选）**。
+  - 量出来的问题（贴图 × `_BaseColor`，只算皮肤的像素，CIELAB D65）：她的裸身 **L\* 82.5、a\* 20.0、b\* 15.1**（色相 37°：粉），
+    脸 L\* 83.2、a\* 12.9、b\* 14.4。真人用分光光度计量的（Xiao et al. 2017, *Skin Research and Technology* 23(1) 21-29，202 个中国人）：
+    手臂内侧 L\* 60.9（SD 3.4）a\* 7.0 b\* 15.0，脸颊 58.9 / 11.4 / 14.2，额头 56.4 / 11.7 / 16.3。也就是游戏的皮肤**亮了 20 多个 L\***
+    （反射率 0.60 对 0.30），**身体红了将近 3 倍**，而且**脸比身体白、比身体不红**——真人正好相反。ROE 男性（L\* 65.8 a\* 18.6 b\* 16.7）
+    和色卡的"浅肤色"块（65.7 / 13.7 / 16.9）倒很接近真人。
+  - 做法：不是整张图乘一个系数（脸本来就比身体白、不红，同一个系数会把脸变成黄绿灰色），而是**换掉厘米以上的颜色**：
+    `T` = 皮肤包照片里的皮肤在每个像素对应的位置（`correspond.py` 的对应表）——膝盖、指节、脚底、耳朵、鼻子、脸颊更红，晒不到的地方更白；
+    它的色调用一个系数挪到目标（身体中位数 L\* 71、a\* 9.5、b\* 15：手臂内侧的明度 +3 SD、它的色相；包的头部另一个系数到 L\* 69.5、
+    a\* 11.5、b\* 15：量到的脸颊、额头的红度）。`L` = 游戏自己的颜色。两者都在 1.5 cm 的范围里求平均（材质 UV 里的高斯），
+    不算游戏自己画的特征（`bake.py` 的 `own_marks`：乳晕、肚脐、嘴唇、眼妆、头皮的灰）、不算包里自己的特征（它的嘴唇、乳头、眼睛）、
+    不算根本不是肤色的地方（脸贴图上头发底下的深灰——那里系数是 1，保持游戏的颜色）。系数 = `T / L`，存成
+    `<材质>_hm_t.png`（1024，线性，128 = 1）。材质里 **游戏的颜色 × 系数**：1.5 cm 以上是包里照片的颜色（调过色），以下是游戏自己的画——
+    乳晕、嘴唇这些按它们和周围皮肤的对比照旧保留。
+  - 结果：身体 L\* 82.5 → **71.5**、a\* 20.0 → **8.9**、b\* 15.1 → 15.2（色相 37° → 60°），像素的范围 L\* 65-77、a\* 5-15、b\* 12-18
+    （量到的中国人皮肤：a\* 3-18、b\* 9-21）；脸 L\* 83.2 → 71.8、a\* 12.9 → 9.7（脸的材质还包着脖子和上胸，脸本身更红一些）。
+    一个身体 + 它的脸 20 秒。样张 `out\skin_v0.3_room\`（eros11_10：v0.2 / v0.3 / v0.3 + 曝光 +0.5 EV）。
+  - 命令（裸身和它的脸；对应表是 v0.2 时做好的）：
+    ```powershell
+    python Tools\skin_transfer\tone.py _work\hs2\corr_nude_pc_a01_nk_body_8192.npz pc_a01_nk_body E:\game_export\RiseOfEros\_meta\_hq_materials\textures\pc_a01_nk_body_rgbx_Albedo.png --uv-cm 150.5 --base 0.988,0.996,1.0
+    python Tools\skin_transfer\tone.py _work\hs2\corr_nude_pc_a_nk_face_4096.npz pc_a_nk_face E:\game_export\RiseOfEros\_meta\_hq_materials\textures\pc_a_nk_face_rgbx_Albedo.png --uv-cm 41 --base 0.99,0.996,1.0 --out Import\_local\skin\on_pc_a01_nk_body
+    python Tools\ue_remote.py Tools\import_slice.py eros11_10 materials        # 实例是各蜜室切片共用的
+    ```
+    `--target` / `--face-target`（L\*,a\*,b\*）换目标；`--sigma-cm` 换"多大以上的颜色换成包里的"；`--preview <目录>` 写贴图的前后对比。
+  - **所有皮肤**（用户 12-13："所有的皮肤都加个这个v0.3吧"）：`python Tools\skin_transfer\tone_all.py`——四个角色的裸身、脸、
+    全部服装的皮肤（57 个材质）和男性，每个角色保留她自己肤色特点的一半；菲欧娜（洛奇英雄传的贴图本来就是真实肤色）和牙齿不动。
+    改了什么、每个角色的目标、踩过的坑（换装 FBX 大 100 倍、4 张脸借同角色的对应、头皮）见 **`docs/skin_v0.3.md`**。
+  - 次表面散射的 `SSP_Mishi_Skin` 没动（它的 `surface_albedo` 0.90 / 0.66 / 0.58 是按原来的亮皮肤定的；只影响散射的半径形状，不影响颜色）。
 - **出汗**。场景的湿度 `MPC_Mishi.Wet`（0-1）先是一层**汗膜**：粗糙度降到 `WetRoughness` 0.3、颜色暗 8 %、细纹被填平一半多；
   然后是**汗珠**：`Tools/textures/sweat.png`（`python Tools/make_sweat.py`：R G = 汗珠的法线，B = 汗珠在哪，A = 这颗汗珠在多大的湿度
   出现）—— 湿度越高冒出来的越多，小的先出、大的后出，直径 0.5-2.3 mm（`sweat_tile_cm` 8），3 m 外只剩汗膜的光泽；
@@ -478,6 +544,14 @@ python tools\roe_showcase.py a06                                                
 这一串（Unity 没开着的时候）也可以一条命令跑完：`python _work\scratch\rip_outfit_chain.py j08 suit_lynn_8`（本地脚本，不在仓库里；
 它自己开、关 AssetRipper）。之后和上面一样导出。这几个切片遇到并修掉的：
 
+- **伊娜丝 · 圣狩者（a13，12-12 用户："这个新inase的战斗展示也做一下"）**：她的包**只在下载缓存里**（12-11 更新），
+  安装目录没有——`cab_index.py` / `stage_bundles.py` / `ar_load.py` 现在取两个目录里最新的那份（见"再加一个蜜室切片"里
+  "游戏更新后的新包在下载缓存"），`rip_outfit_chain.py` 的技能预制体也一样。整条路：拆包 3 分钟（技能预制体拉进 1039 个包）、
+  `import_skills` 9 分钟、Unity `BuildAll` + 人物导出 5 分钟、舞台 + 特效 2 分钟、UE 导入 5 分钟。她没有 UR 姿态（9 个按钮）。
+  技能 1 起手时地上那片**彩虹色的薄膜**是游戏自己的：地裂材质 `suit_Ines_13_groundcrack06_UVNe_UM` 的底图就是一张全息彩虹纹理
+  （`buff_shieldIV_1_noise01`），粒子透明度 27%，蓝色菲涅尔边光（贴地的低机位看得最亮）——不是导出的错。
+  界面截图里出现过引擎的黄字"[VSM] Non-Nanite Marking Job Queue overflow"（Development 包也会显示）：`DefaultEngine.ini`
+  加了 `r.Shadow.Virtual.AllowScreenOverflowMessages=0`，阴影照常画，只是不再打这行字。
 - **琳恩 · 赤血霸王（j08，11-29 用户："再做一个赤雪霸王 琳恩的"；游戏里叫"赤血霸王"，`suit_Lynn_8`，琳恩的模型是 j 开头的）**：
   游戏把她两个互动动作的片段名拼错成 `recat_01` / `recat_02`，按名字找 `react_01` 找不到，切片原来只有 7 个按钮——
   `make_showcase.py` 的 `CLIP_ALIASES` 认这两个错名。她没有 UR 姿态。前片（`Skirt_L_01` / `Skirt_R_01`，921 个共用顶点）按一片布解算。
@@ -963,7 +1037,7 @@ a08_s01 展示动作、RTX 4090 Laptop、硬件光追 Lumen（帧/秒）：
 | K | 男性的画法：他自己的皮肤 / 游戏的剪影（面板"画法"按钮） |
 | X / B | 部位音效 / 潮红出汗 开关（展示切片默认关：按 B 再按 4，汗和潮红几秒后出来；1 / 2 / 3 / 4 = 汗 0 / 0.2 / 0.45 / 0.8） |
 | G | **出汗：开 / 关**（面板“出汗”按钮同样）—— 关 = 无汗版：不管哪个阶段皮肤都是干的，潮红照常；再按一次汗按阶段回来 |
-| N | **皮肤：v0.2 → v0.1 → 原版**（面板上的"皮肤"按钮同样）—— 当场对比新旧皮肤 |
+| N | **皮肤：v0.3 → v0.2 → v0.1 → 原版**（面板上的"皮肤"按钮同样）—— 当场对比新旧皮肤；v0.3 = 真实肤色（所有角色的皮肤；菲欧娜本来就是） |
 | O | 只看人：藏起场地 / 房间，身后换成灰色摄影棚 |
 | L | 战斗展示换场地：原场地 → 2024 周年庆 → 2026 周年庆 → 宫殿舞厅 → 废墟竞技场 → 白色花园（面板"场地"按钮同样） |
 | J | **头发：v2 → v1 → 原版**（面板"头发"按钮同样）—— v2 放大贴图 + UE 头发着色，v1 只放大贴图 |
@@ -1268,6 +1342,29 @@ powershell -File Tools\wardrobe_import.ps1 [-Only "a02 g05"] [-Force] [-NoLevels
 5. **批量筛**：一次加很多套时，不要只抽查。`_work\scratch\run_all.ps1` 那样在每个场景里把每套各换一次，把 `MishiDress` 日志按套分段，
    机器筛三样：名字像肢体（thigh / calf / arm / boot ...）却一路跟到躯干骨的；`bind differs` 里 > 4 cm 或余量 > 25° 的；`a namesake only` 的数量。
    12-06 用户报"探秘者的腿"后这样筛了 65 套，才发现 1b 和 1c 是通病而不是一套的问题。
+
+### 第五种不同：身体自己的权重撑不住她的动作（12-12，审音者隐藏衣服后右手肘有个尖）
+
+前四种都是"骨骼放哪儿"。这一种骨骼全对，问题在**换上去的那具身体的蒙皮权重**：隐藏衣服换上的裸身是蜜室场景的
+（`eros04_10` 的 `pc_a01_nk`），它的权重是给蜜室动作做的——那里手肘最多弯 85°。审音者抱琴的站姿右肘弯 116°、技能到 135°：
+弯过 90° 以后，裸身肘部的线性混合蒙皮（前臂扭转骨 0.43 / 上臂 0.32 / 肌肉辅助骨）把手肘外侧挤成一个尖、上臂上一道折痕；
+审音者自己的身体同样是这两根骨骼，但过渡更宽更缓，弯到 135° 还是圆的。查法：同一动作里按弯曲角度（`at`）拍 45° / 70° / 90° /
+120° / 135°，原来的尖只在 90° 以后出现。
+
+- **修法：把她手肘一带的权重搬到裸身的一个副本上**（`Tools/weight_transfer.py`，`python Tools\ue_remote.py Tools\weight_transfer.py all`）：
+  副本 `/Game/Mishi/eros04_10/Female/female_battle`（蜜室场景用的原件不动），审音者和嫉妒女神的"无"指向它
+  （`make_wardrobe.py` 的 `NUDE`、`inase_outfits.py`，再 `import_slice.py <切片> level`）。离肘关节 7 cm 以内整段换成审音者的、
+  到 11 cm 渐变回原来的（没有接缝）；每个顶点在两具身体里**各自用自己的前臂骨骼**描述——沿前臂离肘关节多远、绕手臂转到哪个角度
+  （角度从世界的上方量起：两套绑定姿势的手臂差的是绕手臂 17° 的滚转），取审音者手臂上最近的 4 个顶点按距离混合。
+  改权重用 UE 5.8 的 `unreal.SkinWeightModifier`（`set_skeletal_mesh` / `set_vertex_weights` / `commit_weights_to_skeletal_mesh`）；
+  它的顶点编号就是 FBX 的控制点顺序（身体在前、头发在后），写之前先用权重核对一遍编号。
+- 顺带做了、但**不是这个尖的原因**的：她没有的辅助骨（肘 / 膝 / 踝 / 腕 / 锁骨的肌肉骨、肩的 GeoSphere）现在按**裸身自己的动作**学出的
+  规则跟关节走（`Tools/helper_table.py`：从裸身的 10 段蜜室动作里，每根辅助骨找一根最能预测它的关节，留 40 个样本；
+  运行时取最近的 3 个混合，超出样本范围按学到的比例继续转——`<网格>_helpers`，`UMishiHelperTable`）；她也有的辅助骨（肘尖骨、
+  前臂扭转骨）保持"自己在父骨骼上的位置 + 她的相对动作"。控制台 `MishiDressHelpers 0 / 1 / 2` 对比（默认 1）。
+  三种做法拍出来肘尖都一样尖——直到换了权重。
+- 别的女主的"无"（`wardrobe_g_nude` / `j` / `m` / 菲欧娜）是她们自己的身体，没有改；她们的技能里手肘弯得深时可能有同样的问题，
+  同一个工具改 `TARGET_FBX` / `SOURCE_FBX` / `COPY_MESH` 即可。
 
 ## 待办（12-07 用户："windows的版本就先做到这，todo都记一下"）
 

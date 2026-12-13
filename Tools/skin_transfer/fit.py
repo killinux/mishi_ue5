@@ -72,20 +72,30 @@ def to_blender(p):
     return (p[0] / 100.0, -p[2] / 100.0, p[1] / 100.0)
 
 
+def fbx_factor(d):
+    """1 - or 0.01 for a file that comes out a hundred times too large (12-13: the wardrobe outfits' female.fbx read as a
+    body 172 m tall, every bone a hundred times out; mishi_fbx follows the file's own unit, and those files say metres)."""
+    ys = [p[1] for m in d["meshes"] for p in m["vertices"]]
+    return 0.01 if ys and max(ys) - min(ys) > 1000.0 else 1.0
+
+
 def load_target(path, materials):
     d = mishi_fbx.meshes(path)
+    k_ = fbx_factor(d)
+    if k_ != 1.0:
+        print("target: %s is a hundred times too large - read at 1/100" % os.path.basename(path))
     verts, tris, base = [], [], 0
     for m in d["meshes"]:
         keep = [i for i, name in enumerate(m["materials"]) if name in materials]
         if not keep:
             continue
-        verts += [to_blender(p) for p in m["vertices"]]
+        verts += [to_blender([c * k_ for c in p]) for p in m["vertices"]]
         for i in keep:
             poly = m["polygons"][i]
             for k in range(1, len(poly) - 1):
                 tris.append((base + poly[0], base + poly[k], base + poly[k + 1]))
         base += len(m["vertices"])
-    bones = {k: np.array(to_blender(v)) for k, v in d["bones"].items()}
+    bones = {k: np.array(to_blender([c * k_ for c in v])) for k, v in d["bones"].items()}
     return np.array(verts, np.float64), np.array(tris, np.int32), bones
 
 
@@ -270,6 +280,13 @@ def main():
     print("source: %d vertices (%d spots), %d triangles; height %.3f m" % (len(sv), len(wv), len(st), sv[:, 2].max() - sv[:, 2].min()))
 
     a, b, labels = landmarks(src, bones)
+    # a landmark whose target bone sits somewhere absurd goes (12-13: the wardrobe outfits' FBX - Bip001 L Finger22 154 m
+    # away, every fit of them a failure with 5 % of the vertices partnered): more than 30 cm and 4 x the median move
+    move = np.linalg.norm(b - a, axis=1)
+    bad = move > max(0.30, 4.0 * float(np.median(move)))
+    if bad.any():
+        print("landmarks dropped (moved too far): %s" % ", ".join("%s %.1f m" % (labels[i], move[i]) for i in np.nonzero(bad)[0]))
+        a, b, labels = a[~bad], b[~bad], [l for l, x in zip(labels, bad) if not x]
     warp = Warp(a, b)
     wv = warp(wv)
     print("landmarks: %d pairs; the largest move %.1f cm (%s)" % (len(a), np.linalg.norm(b - a, axis=1).max() * 100, labels[int(np.linalg.norm(b - a, axis=1).argmax())]))
