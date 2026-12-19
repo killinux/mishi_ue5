@@ -55,7 +55,9 @@ TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审�
           # suit_Amano_2_name = 寂静之冕 ("Crown of Silence"); her skills 秽液残舞 / 畸肉突涌 are black liquid
           "m02": "天乃宫妃 · 寂静之冕（m02）",
           # suit_Ines_13_name = 圣狩者 ("O Holy Hunter", the 12-11 update); skills 寒锋破雪 / 寒锋制裁 (frost blade)
-          "a13": "伊娜丝 · 圣狩者（a13）"}
+          "a13": "伊娜丝 · 圣狩者（a13）",
+          # suit_Fen_9_name = 宠溺女神 ("The Goddess of Indulgence"; Fen = 芬妮克丝 Phoenix, letter h); skills 宠爱狙击 / 怒涛射击
+          "h09": "芬妮克丝 · 宠溺女神（h09）"}
 # the skill sheet's actions that drive each part
 SHEET_ACTION = {"skill_01": "skill1", "skill_02": "skill2", "skill_03": "skill3", "hurt": "hurt", "die": "die"}
 # The unit's looping buff timeline - the "ur" aura of an ultra-rare suit: flames and sparks round her, FX_H_demonize_ur on the

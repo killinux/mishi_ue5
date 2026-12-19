@@ -1,0 +1,106 @@
+[
+ {
+  "name": "_stance",
+  "phase": 0,
+  "seconds": 1.5,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "skill1_00_0.35s",
+  "seconds": 0.35,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9,
+  "phase": 4
+ },
+ {
+  "name": "skill1_01_2.17s",
+  "seconds": 1.82,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill1_02_3.98s",
+  "seconds": 1.81,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "_skill1_end",
+  "seconds": 1.55,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "skill2_00_0.35s",
+  "seconds": 0.35,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9,
+  "phase": 5
+ },
+ {
+  "name": "skill2_01_2.23s",
+  "seconds": 1.88,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill2_02_4.12s",
+  "seconds": 1.89,
+  "hold": 0.4,
+  "yaw": 35,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "_skill2_end",
+  "seconds": 1.55,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ },
+ {
+  "name": "skill3_00_0.35s",
+  "seconds": 0.35,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9,
+  "phase": 6
+ },
+ {
+  "name": "skill3_01_4.10s",
+  "seconds": 3.75,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "skill3_02_7.85s",
+  "seconds": 3.75,
+  "hold": 0.4,
+  "yaw": 15,
+  "y": 0.5,
+  "zoom": 1.9
+ },
+ {
+  "name": "_skill3_end",
+  "seconds": 1.55,
+  "yaw": 30,
+  "y": 0.5,
+  "zoom": 1.6
+ }
+]

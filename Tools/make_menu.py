@@ -26,9 +26,10 @@ TITLE = "蜜室"                                      # "mi shi"
 NAMES = {"a": "伊娜丝", "b": "卡蒂雅", "c": "深月美咲", "d": "艾琳", "e": "蜜莉安",
          "f": "奥莉拉娜", "g": "露妃", "h": "芬妮克丝", "i": "瑟菈", "j": "琳恩",
          "k": "克拉拉", "l": "Sweetie Fox", "m": "天乃宫妃",
-         "fiona": "菲欧娜"}                             # (12-05) Vindictus: Defying Fate's Fiona - not a ROE letter
+         "fiona": "菲欧娜",                              # (12-05) Vindictus: Defying Fate's Fiona - not a ROE letter
+         "tifa": "蒂法"}                               # (12-19) FINAL FANTASY VII REMAKE's Tifa
 # her face from in front of the head bone: ROE's Biped heads look down -Y; other games' skeletons another way
-FACE_FROM = {"fiona": [0.15, 1, -0.1]}
+FACE_FROM = {"fiona": [0.15, 1, -0.1], "tifa": [0.15, 1, -0.1]}
 ORDER = "agjmbcdefhikl"
 ROOMS = {"10": "书房"}                                # room 10 is the round study ("shu fang")
 # The suit each eros posture is the intimate scene of - the game's ItemName suit_<name>_posture_<N>_name = "<suit> 亲密3"

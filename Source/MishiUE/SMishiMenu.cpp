@@ -259,12 +259,32 @@ TSharedRef<SWidget> SMishiMenu::ListPage()
 	// The cards in rows, each row centred (user 12-06: "人物现在比较多了，菜单也看下，怎么排列一下" - five cards of 360 in one row
 	// ran off both sides of the 1920 page): smaller as there are more of them, a new row past what one holds, the rows scrolled
 	// when they do not fit.
-	const int32 N = Chars.Num();
-	const float W = N <= 4 ? 360.f : N <= 5 ? 300.f : 260.f, H = W * 4.f / 3.f;
-	const int32 Cols = FMath::Clamp(int32(1800.f / (W + 36.f)), 1, FMath::Max(N, 1));
+	// A card is its picture plus a frame: the slot's 18 and the button's ContentPadding 10 on each side and the button style's
+	// own padding - 81 px measured (12-19: six cards of 260 came to 2046 px and the sixth was cut off at 1920).
+	// Below the picture its name and counts take 118 px more (measured); the rows get 760 px of the page (between the title
+	// and the hint at the bottom, each row's own 28 below it - 12-19: seven cards in one row of 200 ran into the hint, and two
+	// rows counted with 840 still touched it).  So the number of rows is the one that gives the biggest cards that fit both ways.
+	const int32 N = FMath::Max(Chars.Num(), 1);
+	const float Frame = 84.f, Text = 118.f, PageH = 760.f, RowGap = 28.f;
+	float W = 0.f;
+	int32 Cols = N;
+	for (int32 R = 1; R <= N; ++R)
+	{
+		const int32 C = FMath::DivideAndRoundUp(N, R);
+		const float ByWidth = 1800.f / float(C) - Frame;
+		const float ByHeight = ((PageH - RowGap * float(R - 1)) / float(R) - Text) * 3.f / 4.f;
+		const float Fit = FMath::Min3(360.f, ByWidth, ByHeight);
+		if (Fit > W + 0.5f)
+		{
+			W = Fit;
+			Cols = C;
+		}
+	}
+	W = FMath::Max(W, 120.f);
+	const float H = W * 4.f / 3.f;
 	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
 	TSharedPtr<SHorizontalBox> Row;
-	for (int32 I = 0; I < N; ++I)
+	for (int32 I = 0; I < Chars.Num(); ++I)
 	{
 		if (I % Cols == 0)
 		{

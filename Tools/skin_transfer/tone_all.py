@@ -42,7 +42,13 @@ BODY_TARGET = (71.0, 9.5, 15.0)          # tone.py's --target / --face-target (a
 FACE_TARGET = (69.5, 11.5, 15.0)
 MALE_TARGET = (62.0, 10.5, 16.0)         # a man's: darker and a little redder than her (the paper's Chinese 58.5 / 9.8 / 15.4 over both sexes)
 KEEP = 0.5                               # of a character's own difference from Ines's skin
-NUDE = {"a": "pc_a01_nk_body", "g": "pc_g01_nk_body", "j": "pc_j_nk_body", "m": "pc_m_nk_body"}
+NUDE = {"a": "pc_a01_nk_body", "g": "pc_g01_nk_body", "j": "pc_j_nk_body", "m": "pc_m_nk_body",
+        "h": "pc_h09_hd_skin"}           # (12-19 Fen 芬妮克丝: only her battle suit h09 in the port - its skin stands for her nude body)
+# how much of her own (lower) redness a character's BODY keeps: Fen's body keeps her lightness and her yellow but not her game
+# skin's paler red - the redness of real skin is the same in every group measured (Xiao 2017), and at a* 7 her body read
+# sallow (user 12-19: "宠溺女神的皮肤再真实一点").  Her FACE keeps her own shift: with it gone too the face took the photo
+# face's flush over her pale, painted design and read blushing (user 12-19: "宠溺女神的脸v0.3的皮肤为什么有点红").
+REDNESS_OWN = {"h": 0.0}
 SKIP = re.compile(r"^(fiona_|pc_common_tooth)")
 FITS = {"eros15_07": "fit_nude.npz", "a08_s01": "fit_a08.npz", "a06_s01": "fit_a06.npz", "wardrobe_g_nude": "fit_g_nude.npz"}
 MALE = {"material": "pc_a00_nk_body", "corr": "corr_male_MaleBody_8192.npz", "uv_cm": 180.8, "also": ["pc_a00_nk_dick"]}
@@ -142,8 +148,13 @@ def main():
     # the characters' own skins in the game, against Ines's: half of the difference stays
     ref = {c: skin_lab(albedo_path(skins[n], use.get(n, [])), skins[n]["base"]) for c, n in NUDE.items() if n in skins}
     shift = {c: KEEP * (ref[c] - ref["a"]) for c in ref}
+    body_shift = {c: s.copy() for c, s in shift.items()}
+    for c, k in REDNESS_OWN.items():
+        if c in body_shift:
+            body_shift[c][1] *= k
     for c in sorted(shift):
-        print("  character %s: game skin L* %.1f a* %.1f b* %.1f -> target shift %+.1f %+.1f %+.1f" % (c, *ref[c], *shift[c]))
+        print("  character %s: game skin L* %.1f a* %.1f b* %.1f -> target shift %+.1f %+.1f %+.1f (body a* %+.1f)" % (
+            c, *ref[c], *shift[c], body_shift[c][1]))
 
     fitted = {}
     t_all = time.time()
@@ -162,7 +173,7 @@ def main():
         uv = mishi_fbx.uv_scale(fbx).get(n)
         if uv and uv > 1000.0:
             uv /= 100.0                      # (a wardrobe outfit's FBX: a hundred times too large - fit.py reads it at 1/100)
-        tgt = tuple(float(x) for x in np.round(np.array(BODY_TARGET) + shift[char], 1))
+        tgt = tuple(float(x) for x in np.round(np.array(BODY_TARGET) + body_shift[char], 1))
         ftg = tuple(float(x) for x in np.round(np.array(FACE_TARGET) + shift[char], 1))
         print("%-26s char %s, body %s (%s), uv %.1f cm, %s, target %s / face %s" % (n, char, sl, os.path.basename(alb or "NO PICTURE"),
               uv or 0, "base " + ",".join("%.3f" % x for x in skins[n]["base"]), tgt, ftg), flush=True)

@@ -299,6 +299,9 @@ bool FMishiSlice::Parse(const FString& Json, FString& OutError)
 	Camera.Zoom = Num(C, TEXT("zoom"), 1.f);
 	Camera.ZoomMin = Num(C, TEXT("zoom_min"), 0.5f);
 	Camera.ZoomMax = Num(C, TEXT("zoom_max"), 4.f);
+	// the game's camera keeps its zoom in [zoom_min, max(zoom_max, 3 zoom)] (mishi's MishiCamera.SetView / Update): posture 21
+	// comes with zoom 0, and unclamped the camera sat inside the couple (12-19)
+	Camera.Zoom = FMath::Clamp(Camera.Zoom, Camera.ZoomMin, FMath::Max3(Camera.ZoomMin, Camera.ZoomMax, Camera.Zoom * 3.f));
 	Camera.Target = Vec(C, TEXT("target"));
 	Camera.BoxCenter = Vec(C, TEXT("box_center"), Camera.Target);
 	Camera.BoxExtent = Vec(C, TEXT("box_extent"), Camera.BoxExtent);
