@@ -81,8 +81,21 @@
     脚踝到脚尖）：技能 1 金色、极限技 1 白光、极限技 2 水蓝（龙卷时是一圈环）。命中火花、水花这些粒子没有。
   - 坑：英语库里序列 id 全是 274，按 id 链接会让每句话带上 274 段音频（误生成的 2.1 GB 在 `_work/tifa_src/vo_us_broken_1220`，
     等确认后删）；`vib_*` 是手柄震动波形，不播。
-- [ ] **D8 MegaLights**（= B1）。
-- [ ] **D9 其他角色的密室**：先露妃、琳恩、天乃宫妃各做一个样品给用户看。
+- [ ] **D8 MegaLights**（= B1）：12-20 样品拍了，还没正式开。书房 eros04 的 44 盏灯本来就都投影（虚拟阴影贴图）；用
+  `r.MegaLights.EnableForProject=1` 打开后（5.8 引擎自带，要硬件光追，我们开着；方向光不归它管），门洞吊灯、台灯、壁灯
+  都成了有光斑、有软阴影的真光源，房间明暗层次更强，人物近景几乎不变。对比图 `_work/scratch/a3/megalights_eros04_compare.jpg`，
+  脚本 `_work/scratch/megalights_test.py`。帧率没测成：13:04 起别的窗口的 ComfyUI 占满显卡，测出来同一设置 14–27 fps 乱跳，
+  作废。等显卡空了在 exe 里测（`megalights_test.py exefps off|on`），再问用户要不要全项目打开（DefaultEngine.ini 一行）。
+- [ ] **D9 其他角色的密室**：12-20 三个样品做好了，等用户看过再决定做不做其余的。选的是游戏里和她们已有战斗场景同一套服装的
+  姿势（游戏文本 ItemName `suit_<X>_posture_<N>_name`，`_work/scratch/posture_names.py`）：露妃 24「皎绫丽装」、琳恩 23
+  「赤血霸王」、天乃宫妃 5「寂静之冕」，书房（房间 10），切片 `g_eros24_10` / `j_eros23_10` / `m_eros05_10`。菜单里这三张服装卡
+  都成了"战斗 + 密室"。检查图 `_work/scratch/a3/<切片>_sheet.jpg`。
+  - Unity 的姿势目录（`MishiCatalog`）只登记了伊娜丝（上次打 Unity 版时），其他人的姿势资源都在：导出器改成目录里找不到就按 id
+    搜（mishi `MishiUeExport.cs`）。她们的场景名和伊娜丝的重名（eros05 两人都有），导出到临时目录再改名
+    （`_work/scratch/d9_export.py`）。
+  - 换装列表：`make_wardrobe.py lists` 之后一定要接 `inase_outfits.py`，否则伊娜丝三个战斗场景的 4 套列表会被换成全衣柜。
+  - 琳恩、天乃宫妃的游戏默认镜头对着男人后背，菜单封面改用正面（`make_menu.py` 的 `ROOM_VIEW`）。
+  - 其余还能做的：露妃 12 个、琳恩 9 个、天乃宫妃 2 个姿势（Unity 里都有）。
 - [ ] 最后再问：A6 姿势 19。
 
 ## B. UE5 效果（12-13 介绍过；建议先做 B1-B4）

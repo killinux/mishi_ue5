@@ -36,7 +36,13 @@ ROOMS = {"10": "书房"}                                # room 10 is the round s
 # (memory roe-names-letters-water).  A character's page is by suit (user 12-13: "菜单的结构也调整下" -> "按服装分组"): one card
 # a suit, with its battle showcase and its room when there are; the battles' labels are their suits' names already.
 POSTURE_SUITS = {"a": {1: "智谕者", 2: "逐理者", 3: "福音者", 4: "圣誓者", 5: "洁律者", 6: "时御者", 7: "窜影者", 8: "审音者",
-                       11: "圣狩者", 15: "噬界者", 19: "夺心者", 20: "嫉妒女神", 21: "探秘者", 28: "狱恋者"}}
+                       11: "圣狩者", 15: "噬界者", 19: "夺心者", 20: "嫉妒女神", 21: "探秘者", 28: "狱恋者"},
+                 # (12-20, the same table for the others: _work/scratch/posture_names.py over the game's texts)
+                 "g": {1: "爱之女神", 2: "白玉仪装", 3: "墨染金香", 4: "雪风君临", 5: "浓情赠礼", 6: "黑曜战衣", 7: "私房天使",
+                       11: "白耀圣铠", 18: "彪艳旗装", 19: "血月战鬼", 22: "大魔法师", 24: "皎绫丽装"},
+                 "j": {1: "仙姿俪影", 2: "深渊攫取", 3: "灵恩满溢", 4: "高雅绽放", 6: "彼岸毒花", 11: "瑶华盛放", 18: "御血暗姬",
+                       20: "夜之女王", 21: "怒涛海贼", 23: "赤血霸王"},
+                 "m": {1: "圣槌祈铃", 5: "寂静之冕", 8: "晓世之愈", 20: "净世羽裳"}}
 SHOTS = {
     # her showcase pose from the front, full length; then her face
     "showcase": [{"name": "_show", "phase": 1, "seconds": 3.0, "yaw": 15, "y": 0.5, "zoom": 1.05, "cmd": "r.ExposureOffset 0.3"},
@@ -45,6 +51,8 @@ SHOTS = {
     # a room as its camera opens on it
     "eros": [{"name": "_wait", "phase": 0, "seconds": 4.0}, {"name": "menu_room", "seconds": 0.3, "hold": 0.5}],
 }
+# a room whose opening camera looks at his back (the game's own, for some of the others' postures - 12-20): from her front
+ROOM_VIEW = {"j_eros23_10": {"yaw": 180, "y": 0.5, "zoom": 0.9}, "m_eros05_10": {"yaw": 180, "y": 0.5, "zoom": 0.9}}
 
 
 def slices():
@@ -66,8 +74,11 @@ def slices():
             print("%s: no character - left out" % name)
             continue
         # ROE's characters by the letter of their models (a08, g05 ...); one from another game by her own name
+        # (an eros slice's posture by the game's own id - suit_Luf_posture_24: the scene names are not the postures' numbers
+        # for every character, and the others' slices are named <letter>_eros<NN>_<room>, 12-20)
+        posture = re.search(r"_posture_(\d+)$", str(s.get("posture") or ""))
         out.append({"slice": name, "kind": kind, "letter": cid[0] if re.match(r"^[a-m]\d", cid) else cid,
-                    "title": s.get("title") or name, "outfits": outfits})
+                    "title": s.get("title") or name, "outfits": outfits, "posture": int(posture.group(1)) if posture else None})
     return out
 
 
@@ -76,11 +87,11 @@ def label(e):
         # "yi na si · ji du nü shen（a08）" -> the outfit's name
         part = e["title"].split("·")[-1]
         return re.sub(r"[（(][^）)]*[）)]\s*$", "", part).strip()
-    m = re.match(r"eros(\d+)_(\d+)", e["slice"])
+    m = re.search(r"eros(\d+)_(\d+)$", e["slice"])
     if not m:
         return e["slice"]
     room = ROOMS.get(m.group(2), "房间 %d" % int(m.group(2)))
-    return "姿势 %d · %s" % (int(m.group(1)), room)       # "zi shi N · room"
+    return "姿势 %d · %s" % (e.get("posture") or int(m.group(1)), room)       # "zi shi N · room"
 
 
 def shoot(e, reshoot):
@@ -94,6 +105,8 @@ def shoot(e, reshoot):
         for sh in shots_list:
             if sh["name"] == "menu_face" and e["letter"] in FACE_FROM:
                 sh["from"] = FACE_FROM[e["letter"]]
+            if sh["name"] == "menu_room" and e["slice"] in ROOM_VIEW:
+                sh.update(ROOM_VIEW[e["slice"]])
         json.dump(shots_list, f)
         shots = f.name
     print("stills of %s ..." % e["slice"], flush=True)
@@ -163,8 +176,8 @@ def main():
                 c["image"] = add_image(e["slice"] + "_face", crop(face, 3 / 4, (600, 800)))
             c["battles"].append(item)
         else:
-            m = re.match(r"eros(\d+)_", e["slice"])
-            item["posture"] = int(m.group(1)) if m else 0
+            m = re.search(r"eros(\d+)_\d+$", e["slice"])
+            item["posture"] = e.get("posture") or (int(m.group(1)) if m else 0)
             item["suit"] = POSTURE_SUITS.get(e["letter"], {}).get(item["posture"], "")
             room = os.path.join(d, "menu_room.png")
             if os.path.isfile(room):
