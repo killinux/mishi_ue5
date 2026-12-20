@@ -10,8 +10,10 @@ The room, sky, lights and camera are m02_s01's (the same stage, as Fiona's); her
 clips; springs on her physics chains (hair, skirt, breasts, suspenders, belt, earrings - the game simulates them at run time).
 Then: import_slice.py wardrobe_tifa_nude textures bodies materials, import_slice.py tifa_s01 (all), shots.
 """
+import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,12 +29,75 @@ PSA = os.path.join(ROOT, "_work", "tifa_src")
 NUDE_MESH = "/Game/Mishi/wardrobe_tifa_nude/Female/female.female"
 TITLE = "蒂法 · 标准服装（FF7 重制版）"
 SKIN = {"tifa_skin", "tifa_face", "tifa_skin_nude", "tifa_face_nude"}
-SKIN_GLOSS = 0.45
+SKIN_GLOSS = 0.45                    # (where the game has no surface maps for a skin)
+# The game's own surface maps beside the colour and the normal (the archived blends carry only C, N and A): <stem>_M =
+# metallic (R), roughness (G), cavity (B: the pores, a nostril - the head's only); <stem>_O = ambient occlusion (the head's
+# only: the others are drawn on the meshes' second UV set - same_layout).  Without
+# them her skin had one roughness all over and no occlusion: an evenly shiny, flat face in close-up (12-20, D3).  UE Viewer
+# exports them from the game's pak (umodel -export -png .../PC0002_00_Tifa_Standard/Texture/PC0002_00_<part>_M.uasset, the
+# glove's under Weapon/WE0002_00_Tifa_LeatherGlove) into _work/tifa_src/tex_base; the nude mod's own (#661: 8K M maps of
+# its own layout, a white BodyB_O) into tex_mod from its pak alone (-path=...\Paks\~mods).  Her nude body takes them as the
+# game does with the mod in: the mod's where it has one, else the game's.  Her face is the game's face in both (the mod's
+# Head_C is it four times larger, layout the same): the game's Head_M, whose cavity the mod's copy lost.
+TEX_BASE = os.path.join(ROOT, "_work", "tifa_src", "tex_base")
+TEX_MOD = os.path.join(ROOT, "_work", "tifa_src", "tex_mod")
+GAME_FIRST = {"PC0002_00_Head"}
+NO_SURFACE = {"tifa_eye", "tifa_mouth", "tifa_eyelash", "tifa_materia"}   # (no maps of their own in the game, or not these)
+SKIN_GLOSS_BOOST = 1.12              # the skin master's GlossBoost: roughness = 1 - gloss x Smoothness x it
 
 
 def load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def game_map(dirs, name):
+    for d in dirs:
+        hit = glob.glob(os.path.join(d, "**", name), recursive=True)
+        if hit:
+            return hit[0]
+    return None
+
+
+def same_layout(a, b):
+    """Do two maps lie on one UV layout?  The correlation of their edges at 256 px: 0.3-0.7 for the same layout (a colour map
+    and its _M), ~0 for another (12-20: every _O but the head's is drawn on the meshes' SECOND UV set - laid over the first,
+    the belly took a buckle's shadow)."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    def edges(p):
+        x = np.asarray(Image.open(p).convert("L").resize((256, 256), Image.BOX).filter(ImageFilter.FIND_EDGES), np.float32)
+        return (x - x.mean()) / (x.std() + 1e-6)
+    return float((edges(a) * edges(b)).mean()) > 0.15
+
+
+def surface_mask(dst, slot, e, dirs, skin):
+    """<slot>_mga.png from the game's _M and _O in the masters' convention (R metallic, G gloss = 1 - roughness, B occlusion -
+    a skin's with the head's cavity in it); None where the game has none."""
+    from PIL import Image, ImageChops, ImageOps
+    if slot in NO_SURFACE or "base" not in e.get("images", {}):
+        return None
+    stem = re.sub(r"_[A-Z]+\.png$", "", e["images"]["base"])          # PC0002_00_BodyB_C.png -> PC0002_00_BodyB
+    order = [TEX_BASE] + [d for d in dirs if d != TEX_BASE] if stem in GAME_FIRST else dirs
+    m = game_map(order, stem + "_M.png")
+    if not m:
+        return None
+    o = game_map(order, stem + "_O.png")
+    if o and not same_layout(os.path.join(dst, "textures", e["base"]), o):
+        o = None
+    M = Image.open(m).convert("RGB")
+    size = min(M.size[0], 4096)
+    if M.size[0] != size:
+        M = M.resize((size, size), Image.BOX)
+    O = Image.open(o).convert("L").resize((size, size), Image.BILINEAR) if o else Image.new("L", (size, size), 255)
+    r, g, b = M.split()
+    metal = Image.new("L", (size, size), 0) if skin else r
+    occ = ImageChops.multiply(O, b) if skin else O
+    name = slot + "_mga.png"
+    Image.merge("RGBA", (metal, ImageOps.invert(g), occ, Image.new("L", (size, size), 255))).save(os.path.join(dst, "textures", name))
+    print("  %-18s surface maps %s + %s (%d px)" % (slot, os.path.basename(m), os.path.basename(o) if o else "no occlusion (none on this layout)", size))
+    return name
 
 
 def build(blend, out, body):
@@ -47,23 +112,28 @@ def build(blend, out, body):
         raise SystemExit("tifa_build.py wrote no female.fbx in " + out)
 
 
-def skin(dst, slot, e):
+def skin(dst, slot, e, mask):
     from PIL import Image
-    mask = slot + "_mgac.png"
-    Image.new("RGBA", (64, 64), (0, int(round(SKIN_GLOSS * 255)), 255, 255)).save(os.path.join(dst, "textures", mask))
+    floats = {"_Smoothness": 0.85, "_OcclusionStrength": 0.7, "_BumpScale": 1.0}
+    if mask:
+        # (the game's roughness as it is: gloss x Smoothness x the master's boost = 1 - roughness; its occlusion whole)
+        floats.update({"_Smoothness": round(1.0 / SKIN_GLOSS_BOOST, 4), "_OcclusionStrength": 1.0})
+    else:
+        mask = slot + "_mgac.png"
+        Image.new("RGBA", (64, 64), (0, int(round(SKIN_GLOSS * 255)), 255, 255)).save(os.path.join(dst, "textures", mask))
     tex = {"_BaseMap": e["base"], "_MetallicGlossMap": mask}
     if e.get("normal"):
         tex["_BumpMap"] = e["normal"]
     return {"used_by": "female", "shader": "ROE/Skin", "kind": "skin", "alpha_clip": False, "transparent": False, "queue": 2000,
-            "keywords": ["_NORMALMAP"], "textures": tex, "tiling": {}, "colors": {"_BaseColor": [1, 1, 1, 1]},
-            "floats": {"_Smoothness": 0.85, "_OcclusionStrength": 0.7, "_BumpScale": 1.0}}
+            "keywords": ["_NORMALMAP"], "textures": tex, "tiling": {}, "colors": {"_BaseColor": [1, 1, 1, 1]}, "floats": floats}
 
 
-def materials(dst, template):
+def materials(dst, template, dirs):
     out = {}
     for slot, e in load(os.path.join(dst, "tifa_materials.json")).items():
+        mask = surface_mask(dst, slot, e, dirs, slot in SKIN)
         if slot in SKIN:
-            out[slot] = skin(dst, slot, e)
+            out[slot] = skin(dst, slot, e, mask)
             continue
         tex = {"_BaseMap": e["base"]}
         kw = ["PINKCORE_MGA"]
@@ -73,6 +143,9 @@ def materials(dst, template):
         floats = dict(template.get("floats", {}))
         floats.update({"_BumpScale": 1.0, "_Cutoff": 0.4, "_AlphaClip": 1.0 if e["clip"] else 0.0, "_Surface": 0.0,
                        "_Metallic": 0.0, "_Smoothness": 0.35})
+        if mask:
+            tex["_MetallicGlossMap"] = mask
+            floats.update({"_Metallic": 1.0, "_Smoothness": 1.0, "_OcclusionStrength": 1.0})
         out[slot] = {"used_by": "female", "shader": "ROE/Environment", "kind": "room", "alpha_clip": bool(e["clip"]),
                      "transparent": False, "queue": 2450 if e["clip"] else 2000, "keywords": kw, "textures": tex, "tiling": {},
                      "colors": {"_BaseColor": [1, 1, 1, 1], "_EmissionColor": [0, 0, 0, 1], "_UVScaleOffset": [1, 1, 0, 0]},
@@ -139,7 +212,7 @@ def main():
             src = os.path.join(SRC, "textures", f)
             if os.path.isfile(src):
                 shutil.copy2(src, os.path.join(DST, "textures", f))
-    keep.update(materials(DST, template))
+    keep.update(materials(DST, template, [TEX_BASE]))
     with open(os.path.join(DST, "materials.json"), "w", encoding="utf-8") as f:
         json.dump(keep, f, ensure_ascii=False, indent=1)
 
@@ -178,7 +251,7 @@ def main():
     # her nude body (Nexus #661, her gloves on): a wardrobe slice of its own, the outfit list her suit + it
     if "--no-nude" not in sys.argv:
         build(NUDE_BLEND, NUDE_DST, True)
-        nm = materials(NUDE_DST, template)
+        nm = materials(NUDE_DST, template, [TEX_MOD, TEX_BASE])
         with open(os.path.join(NUDE_DST, "materials.json"), "w", encoding="utf-8") as f:
             json.dump(nm, f, ensure_ascii=False, indent=1)
         with open(os.path.join(NUDE_DST, "room_instances.json"), "w") as f:
