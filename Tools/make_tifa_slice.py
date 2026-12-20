@@ -6,8 +6,11 @@ her nude body as an outfit to switch to (user 12-19: "把最终幻想7中的tifa
 Runs Tools/tifa_build.py (Blender) when its output is missing: Import/tifa_s01 from the archived standard blend + her battle
 clips (UE Viewer .psa in _work/tifa_src), Import/wardrobe_tifa_nude from the Nexus #661 "Nude Natural" blend (--body).
 The room, sky, lights and camera are m02_s01's (the same stage, as Fiona's); her materials are written as the stage's own kind
-(ROE/Environment: base, normal) so the lit / masked masters draw them, her skin on ROE's skin master; parts = her own battle
-clips; springs on her physics chains (hair, skirt, breasts, suspenders, belt, earrings - the game simulates them at run time).
+(ROE/Environment: base, normal + the game's own surface maps) so the lit / masked masters draw them, her skin on ROE's skin
+master; parts = her own battle clips; springs on her physics chains (hair, skirt, breasts, suspenders, belt, earrings - the
+game simulates them at run time).  Her sounds are her game's: the clips' own notifies (when which sound, which voice, which
+camera shake) over its SEAD banks (sound_cues, Tools/ff7r_sound.py), her voice in Japanese and English (the game's V switch);
+her strikes' trails Tools/tifa_fx.py bakes (after tifa_build.py's tifa_strikes.json).
 Then: import_slice.py wardrobe_tifa_nude textures bodies materials, import_slice.py tifa_s01 (all), shots.
 """
 import glob
@@ -196,6 +199,139 @@ def springs(wind):
     return {"wind": wind, "colliders": COLLIDERS, "sets": [dict(KINDS[k], kind=k, bones=v) for k, v in sets.items()]}
 
 
+# ------------------------------------------------------------------ her sounds and strikes (12-20, D1: "技能没有声音和特效")
+# The game's own: her clips' notifies say when it plays which character sound, which voice and which camera shake
+# (Tools/ff7r_sound.py anim_notifies); the sounds are its SEAD banks decoded (ff7r_sound.py bank), a voice an alias of her
+# voice table (ff7r_sound.py alias: the game picks one of its lines at random - here they take turns).  UE Viewer -save
+# brings the packages out of the pak as they are (PACKAGES -> _work/tifa_src/sound_raw, anim_raw).
+UMODEL = r"E:\tools\umodel_ff7remake\umodel_FFVII_intergrade_v8.exe"
+AES = r"E:\tools\umodel_ff7remake\_keys\ff7remake_aes.txt"
+PAKS = r"D:\Program Files (x86)\Steam\steamapps\common\FINAL FANTASY VII REMAKE\End\Content\Paks"
+GAME = "/End/Content/GameContents/"
+WORK = os.path.join(ROOT, "_work", "tifa_src")
+BANKS = {"se": "Sound/SE/Character/Player/SE_PC0002_00_Tifa", "se_glove": "Sound/SE/Character/Weapon/SE_WE0002_00_LeatherGlove",
+         "vo_jp": "Sound/Voice/JP/Character/Player/VO_PC0002_00_Tifa", "vo_us": "Sound/Voice/US/Character/Player/VO_PC0002_00_Tifa"}
+ALIAS = "Sound/Config/AliasSetting/VO_PC0002_00_Tifa"
+ANIMS = {"skill_01": ["B_AtkBurst04_0"], "skill_02": ["B_AtkLimit01_0"], "skill_03": ["B_AtkLimit02_0"], "react_01": ["B_Win01"],
+         "react_02": ["B_Vision01_0"], "hurt": ["B_DmgF01"], "die": ["B_Die01_0", "B_Die01_1"]}     # (tifa_build.py's CLIPS)
+# what the battle system says, not a clip: her victory line as she strikes the pose
+SAID = {"react_01": [(0.4, "Victory_01_Self")]}
+FX_ACTIONS = {"skill_01": "skill1", "skill_02": "skill2", "skill_03": "skill3", "react_02": "react2"}     # Tools/tifa_fx.py
+SFX_VOLUME, VOICE_VOLUME = 0.8, 0.5        # (her voice bank is 6 dB above ROE's lines: -16 against -23 dB RMS)
+
+
+def game_packages():
+    """UE Viewer -save: the sound banks, the voice table and her clips' packages, raw (once)."""
+    want = [(os.path.join(WORK, "sound_raw"), GAME + p + ".uasset") for p in list(BANKS.values()) + [ALIAS]]
+    want += [(os.path.join(WORK, "anim_raw"), GAME + "Motion/Player/PC0002_Tifa/Battle00/%s.uasset" % a) for v in ANIMS.values() for a in v]
+    for out, pkg in want:
+        if os.path.isfile(os.path.join(out, pkg.lstrip("/").replace("/", os.sep))):
+            continue
+        subprocess.run([UMODEL, "-game=ue4.18", "-aes=@" + AES, "-path=" + PAKS, "-save", "-out=" + out, pkg], capture_output=True)
+
+
+def raw(folder, pkg):
+    return os.path.join(WORK, folder, GAME.lstrip("/").replace("/", os.sep), pkg.replace("/", os.sep))
+
+
+def psa_seconds(name):
+    """A clip's length as tifa_build.py lays the next one after it: its frame count at the game's 30 fps (the .psa's
+    ANIMINFO: name, group, then ints and floats - NumRawFrames the last)."""
+    import struct
+    path = next(iter(glob.glob(os.path.join(WORK, "**", name + ".psa"), recursive=True)), None)
+    if not path:
+        return 0.0
+    d = open(path, "rb").read()
+    i = d.find(b"ANIMINFO")
+    size, count = struct.unpack("<ii", d[i + 24:i + 32])
+    rec = d[i + 32:i + 32 + size]
+    return struct.unpack("<i", rec[size - 4:size])[0] / 30.0
+
+
+def sound_cues(lengths):
+    """{part: [cue]} and the sound files they play (copied into the slice: audio/<file>.ogg, _wav/<file>.wav)."""
+    sys.path.insert(0, os.path.join(ROOT, "Tools"))
+    import ff7r_sound
+    game_packages()
+    for folder, pkg in BANKS.items():
+        if not os.path.isdir(os.path.join(WORK, folder)):
+            ff7r_sound.bank(raw("sound_raw", pkg) + ".uexp", os.path.join(WORK, folder))
+    alias_json = os.path.join(WORK, "vo_alias.json")
+    if not os.path.isfile(alias_json):
+        ff7r_sound.alias(raw("sound_raw", ALIAS) + ".uasset", alias_json)
+    aliases = load(alias_json)
+    # (vib_*: the pad's rumble, a waveform for the motors - not to be heard)
+    have = {f[:-4]: os.path.join(WORK, d, f) for d in ("se", "se_glove") for f in os.listdir(os.path.join(WORK, d))
+            if f.endswith(".wav") and not f.startswith("vib_")}
+    voices = {d: {f[:-4] for f in os.listdir(os.path.join(WORK, d)) if f.endswith(".wav")} for d in ("vo_jp", "vo_us")}
+    known = set(have) | voices["vo_jp"] | set(aliases)
+    turn = {}
+    files = {}
+    cues = {}
+
+    def voice(name):
+        """An alias -> its next line (taking turns; her battle lines bt003_* before the ones of a scene - Atk_Limit_04 holds
+        one of her "fight the Shinra" openers too); a line by its own name as it is."""
+        if name in aliases:
+            choices = [c[0] for c in aliases[name] if c[0] in voices["vo_jp"]]
+            choices = [c for c in choices if c.startswith("bt")] or choices
+            if not choices:
+                return None
+            k = turn.get(name, 0)
+            turn[name] = k + 1
+            name = choices[k % len(choices)]
+        return name if name in voices["vo_jp"] else None
+
+    for part, anims in ANIMS.items():
+        out = []
+        shift = 0.0
+        for anim in anims:
+            for ev in ff7r_sound.anim_notifies(raw("anim_raw", "Motion/Player/PC0002_Tifa/Battle00/%s" % anim) + ".uasset", 30.0, known):
+                t = round(ev["time"] + shift, 3)
+                if t >= lengths.get(part, 99.0):
+                    continue
+                if ev["kind"] == "EndAnimNotifyPlayCharacterSound" and ev.get("name") in have:
+                    f = "se_tifa_" + ev["name"]
+                    files[f] = have[ev["name"]]
+                    out.append({"time": t, "kind": "sfx", "file": f + ".ogg", "volume": SFX_VOLUME})
+                elif ev["kind"] == "EndAnimNotifyPlayVoice" and ev.get("name"):
+                    line = voice(ev["name"])
+                    if line:
+                        out.append({"time": t, "kind": "voice", "jp": "vo_tifa_jp_%s.ogg" % line, "en": "vo_tifa_en_%s.ogg" % line, "volume": VOICE_VOLUME})
+                        files["vo_tifa_jp_" + line] = os.path.join(WORK, "vo_jp", line + ".wav")
+                        if line in voices["vo_us"]:
+                            files["vo_tifa_en_" + line] = os.path.join(WORK, "vo_us", line + ".wav")
+                elif ev["kind"] == "EndBattleCameraShakeNotify":
+                    # (the game's strength 8 / 12 and length 0.35 / 0.5 s; ROE's one shake a skill is 0.5 - hers come every hit)
+                    fl = ev.get("floats") or [100.0, 8.0, 1.0, 0.35]
+                    out.append({"time": t, "kind": "shake", "amplitude": round(min(0.45, 0.22 * fl[1] / 8.0), 3),
+                                "duration": round(min(max(fl[3], 0.2), 0.8), 3), "frequency": 0.3})
+            # (the next sequence of a part plays after this one: tifa_build.py puts it a frame after the last key)
+            shift += psa_seconds(anim)
+        for t, name in SAID.get(part, []):
+            line = voice(name)
+            if line:
+                out.append({"time": t, "kind": "voice", "jp": "vo_tifa_jp_%s.ogg" % line, "en": "vo_tifa_en_%s.ogg" % line, "volume": VOICE_VOLUME})
+                files["vo_tifa_jp_" + line] = os.path.join(WORK, "vo_jp", line + ".wav")
+                if line in voices["vo_us"]:
+                    files["vo_tifa_en_" + line] = os.path.join(WORK, "vo_us", line + ".wav")
+        if part in FX_ACTIONS and os.path.isfile(os.path.join(DST, "fx", "fx_%s.bin" % FX_ACTIONS[part])):
+            out.insert(0, {"time": 0.0, "kind": "fx", "action": FX_ACTIONS[part]})
+        cues[part] = sorted(out, key=lambda c: c["time"])
+    for sub in ("audio", "_wav"):
+        os.makedirs(os.path.join(DST, sub), exist_ok=True)
+    for f, wav in files.items():
+        shutil.copy2(wav, os.path.join(DST, "_wav", f + ".wav"))
+        ogg = os.path.join(DST, "audio", f + ".ogg")
+        if not os.path.isfile(ogg):
+            subprocess.run([FFMPEG, "-v", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", "6", ogg], check=True)
+    print("sounds: %d files; cues %s" % (len(files), {p: len(c) for p, c in cues.items()}))
+    return cues, sorted(f + ".ogg" for f in files)
+
+
+FFMPEG = r"D:\Program Files\ffmpeg\bin\ffmpeg.exe"
+
+
 def main():
     build(BLEND, DST, False)
     s = load(os.path.join(SRC, "slice.json"))
@@ -216,7 +352,7 @@ def main():
     with open(os.path.join(DST, "materials.json"), "w", encoding="utf-8") as f:
         json.dump(keep, f, ensure_ascii=False, indent=1)
 
-    # the music only (no voices or skill sounds of hers yet)
+    # the stage's music; her own sounds, voice and strikes from her game (sound_cues, Tools/tifa_fx.py)
     music = (s.get("music") or {}).get("file")
     if music:
         for sub in ("audio", "_wav"):
@@ -225,21 +361,23 @@ def main():
                 os.makedirs(os.path.join(DST, sub), exist_ok=True)
                 shutil.copy2(src, os.path.join(DST, sub, music))
 
+    cues, sound_files = sound_cues(lengths)
+    has_fx = os.path.isfile(os.path.join(DST, "fx", "fx_index.json"))
     s.update({
         "posture": "tifa_s01", "title": TITLE, "outfit": "tifa", "scene": "tifa", "room": "s01",
         # turned half round (Unity's y up): the FF7 skeleton faces +X where ROE's and Fiona's look the other way - without it
         # she stood with her back to the showcase's front camera (12-19)
         "female": {"fbx": "female.fbx", "root": "PC0002_00", "ok": True,
                    "offset": {"position": [0, 0, 0], "rotation": [0, 1, 0, 0], "scale": [1, 1, 1]}, "character": "tifa"},
-        "effects": None, "aura": None, "cues": {}, "shape_tracks": {}, "voices": [], "lines": [], "sfx": [],
-        "springs": springs(s["springs"]["wind"]),
-        "audio": [music] if music else [],
+        "effects": "Import/tifa_s01/fx" if has_fx else None, "aura": None, "cues": cues, "shape_tracks": {}, "voices": [],
+        "lines": [], "sfx": [], "springs": springs(s["springs"]["wind"]),
+        "audio": ([music] if music else []) + sound_files,
     })
     # the skill camera (user 12-19 picked it from the list of what is still rough): ROE's own cue - the game's battle camera
     # 4.27 m behind the unit, fov 40 - for as long as each of her skills lasts ("ours": not from her game's timeline)
     for part in ("skill_01", "skill_02", "skill_03"):
-        s["cues"][part] = [{"time": 0.0, "kind": "camera", "duration": round(lengths[part] - 0.3, 2), "fov": 40.0,
-                            "position": [0.0, 1.9, -5.8], "rotation": [0.025736, 0.0, 0.0, 0.999669], "ours": True}]
+        s["cues"].setdefault(part, []).insert(0, {"time": 0.0, "kind": "camera", "duration": round(lengths[part] - 0.3, 2), "fov": 40.0,
+                                                  "position": [0.0, 1.9, -5.8], "rotation": [0.025736, 0.0, 0.0, 0.999669], "ours": True})
         # (further back and higher than ROE's 4.27 m / 1.42 m: her flying kicks went off the top of the picture)
     for p in s["parts"]:
         clip = {"recat_01": "react_01", "recat_02": "react_02"}.get(p["female_clip"], p["female_clip"])

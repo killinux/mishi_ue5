@@ -341,12 +341,34 @@ bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "female.fbx"), object_types=
 print("FBX female.fbx")
 lengths = {}
 sc.render.fps = FPS
+# where her fists and feet are, every frame of each clip (Tools/tifa_fx.py draws the strikes' trails from them, 12-20): each
+# a segment that sweeps a band - the knuckles' line (index to little finger) of a fist, the foot from ankle to toe - in the
+# showcase's home frame (Unity's: metres, x her right, y up, z ahead - she faces +X here, and the slice turns her the rest
+# of the way: Blender (x, y, z) -> (-y, z, x))
+STRIKE = {"fist_l": ("L_Pinky_a", "L_Index_a"), "fist_r": ("R_Pinky_a", "R_Index_a"),
+          "foot_l": ("Bip001 L Foot", "L_Toe_a"), "foot_r": ("Bip001 R Foot", "R_Toe_a")}
+strikes = {"fps": FPS, "clips": {}}
+metres = 0.01          # (her blend's units are centimetres whatever its unit scale says: the head at 155.6, scale_length 1)
+
+
+def home(v):
+    return [round(-v.y * metres, 5), round(v.z * metres, 5), round(v.x * metres, 5)]
+
+
 for clip in CLIPS:
     act = bpy.data.actions[clip]
     arm.animation_data.action = act
     first, last = act.frame_range
     sc.frame_start, sc.frame_end = int(first), int(round(last))
     lengths[clip] = round((last - first) / FPS, 5)
+    if not BODY and all(arm.pose.bones.get(b) for pair in STRIKE.values() for b in pair):
+        track = {k: {"base": [], "tip": []} for k in STRIKE}
+        for f in range(int(first), int(round(last)) + 1):
+            sc.frame_set(f)
+            for k, (a, b) in STRIKE.items():
+                track[k]["base"].append(home(arm.matrix_world @ arm.pose.bones[a].head))
+                track[k]["tip"].append(home(arm.matrix_world @ arm.pose.bones[b].head))
+        strikes["clips"][clip] = track
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True); bpy.context.view_layer.objects.active = arm
     bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "anims", clip + ".fbx"), object_types={"ARMATURE"}, bake_anim=True,
@@ -356,4 +378,7 @@ for clip in CLIPS:
 if not BODY:
     with open(os.path.join(OUT, "anims", "lengths.json"), "w") as f:
         json.dump(lengths, f, indent=1)
+    with open(os.path.join(OUT, "tifa_strikes.json"), "w") as f:
+        json.dump(strikes, f)
+    print("STRIKES", {c: len(t["fist_l"]["tip"]) for c, t in strikes["clips"].items()})
 print("DONE")
