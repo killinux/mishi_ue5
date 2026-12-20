@@ -9,7 +9,8 @@ param(
     [ValidateSet('Development', 'Shipping')][string]$Config = 'Development',
     [string]$Out = '',
     [switch]$SkipMenu,
-    [switch]$NoCook
+    [switch]$NoCook,
+    [switch]$FullCook
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -76,8 +77,13 @@ if (-not $NoCook) {
         Write-Host '   DLSS: packed as a plain reference (the project file is put back afterwards)'
     }
     try {
-        & $uat BuildCookRun "-project=$Project" -noP4 -platform=Win64 "-clientconfig=$Config" -build -cook "-map=$maps" -stage -pak -iostore -archive `
-            "-archivedirectory=$Out" -prereqs -nocompileeditor -unattended -utf8output *> $log
+        # (12-19, "打包每次 6-8 分钟": the cook threw every cooked package away and cooked all 10,815 again - 199 s - and the
+        # archive step copied the 11 GB staged build once more - 85 s.  Now the cook keeps what did not change (-iterate with
+        # the legacy iterative cook: 5.8's incremental one wants ZenStore), and the build is staged straight into <Out>.
+        # -FullCook cooks everything again.)
+        $iter = if ($FullCook) { @() } else { @('-iterate', '-AdditionalCookerOptions=-legacyiterative') }
+        & $uat BuildCookRun "-project=$Project" -noP4 -platform=Win64 "-clientconfig=$Config" -build -cook "-map=$maps" @iter -stage -pak -iostore `
+            "-stagingdirectory=$Out" -prereqs -nocompileeditor -unattended -utf8output *> $log
         $code = $LASTEXITCODE
     }
     finally {

@@ -125,6 +125,25 @@ def keyed_end(act):
     return max((k.co[0] for fc in act.fcurves for k in fc.keyframe_points), default=0.0)
 
 
+# each clip's face (Motion/Player/PC0002_Tifa/Facial00: F_* one-frame poses; B_AtkLimit01_0_FA = limit break 1's own face)
+FACE = {"idle_01": "F_Serious01", "idle_02": "F_Smile01", "react_01": "F_Glad01", "react_02": "F_Serious01",
+        "skill_01": "F_Attack01", "skill_02": "B_AtkLimit01_0_FA", "skill_03": "F_Attack02", "hurt": "F_Dmg01", "die": "F_Dmg02"}
+FACE_BONES = set()
+if not BODY:
+    FACE_BONES = {b.name for b in arm.data.bones["C_Head_a"].children_recursive if not DROP.search(b.name)}
+    for name in sorted(set(FACE.values())):
+        path = next(iter(glob.glob(os.path.join(PSA_DIR, "**", name + ".psa"), recursive=True)), None)
+        if not path:
+            print("WARN no face", name)
+            continue
+        r = PsaReader(path)
+        o = PsaImportOptions()
+        o.sequence_names = list(r.sequences.keys())
+        o.should_use_fake_user = True
+        import_psa(bpy.context, r, arm, o)
+    print("FACE", len(FACE_BONES), "face bones;", sorted(set(FACE.values())))
+
+
 # The bones no clip moves keep the bind pose: their tracks are one constant value the game's runtime overrides, and for her
 # 189 face bones that value is NOT the bind pose (12-19: kept, the face fell into one point - the game lays its facial
 # poses over them, Facial00).  A bone that moves in any clip keeps its tracks in all (a fist held still in one clip, say).
@@ -170,7 +189,31 @@ for clip, names in CLIPS.items():
             k.handle_right[0] *= FPS / SRC_FPS
             k.interpolation = "LINEAR"
         fc.update()
-    print("CLIP", clip, names, "dropped", dropped, "kept", len(act.fcurves), "frames", act.frame_range[:])
+    # her face: the game lays its facial poses over the battle clips (Facial00: one-frame poses, and the limit break's own
+    # animated face) - each clip gets its own here, the face bones' tracks taken from it (12-19, "没有表情")
+    expr = bpy.data.actions.get(FACE.get(clip, ""))
+    faced = 0
+    if expr is not None:
+        end = keyed_end(act)
+        for fc in expr.fcurves:
+            bone = fc.data_path.split('"')[1] if '"' in fc.data_path else ""
+            if bone not in FACE_BONES:
+                continue
+            keys = [(k.co[0], k.co[1]) for k in fc.keyframe_points]
+            if not keys:
+                continue
+            dst = act.fcurves.find(fc.data_path, index=fc.array_index) or act.fcurves.new(fc.data_path, index=fc.array_index, action_group=bone)
+            if len({round(v, 6) for _t, v in keys}) == 1:          # a pose: held the whole clip
+                dst.keyframe_points.insert(0.0, keys[0][1], options={"FAST"})
+                dst.keyframe_points.insert(max(end, 1.0), keys[0][1], options={"FAST"})
+            else:                                                  # an animated face: in step with the body, 30 -> 60 fps
+                for t, v in keys:
+                    dst.keyframe_points.insert(t * FPS / SRC_FPS, v, options={"FAST"})
+            for k in dst.keyframe_points:
+                k.interpolation = "LINEAR"
+            dst.update()
+            faced += 1
+    print("CLIP", clip, names, "dropped", dropped, "kept", len(act.fcurves), "frames", act.frame_range[:], "face", FACE.get(clip), faced)
 if not BODY:
     # her last frame of falling, held: the "rip" part loops it
     die = bpy.data.actions["die"]

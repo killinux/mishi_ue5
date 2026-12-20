@@ -92,7 +92,9 @@ COLLIDERS = [{"name": "hips", "a": "Bip001 Pelvis", "ra": 0.11},
 BASE = {"radius": 0.015, "attenuation": 0.8, "inertia": 0.3, "move_limit": 2.0, "world_inertia": 0.3, "world_move_limit": 2.0,
         "particle_limit": 3.0, "floor": False}
 KINDS = {   # the numbers of Fiona's (tuned on ROE's own: m02's hair, j08's skirt, g05's ribbons)
-    "hair": dict(BASE, gravity=5.0, damping=0.05, restore=0.18, limit_root=15.0, limit_tip=50.0, wind=0.8, colliders=["head", "neck", "torso"]),
+    # (her hair reaches the small of her back: the hips too, or it swung into them - 12-19)
+    "hair": dict(BASE, gravity=5.0, damping=0.08, restore=0.15, limit_root=15.0, limit_tip=55.0, wind=0.8,
+                 colliders=["head", "neck", "torso", "hips"]),
     # her skirt is short: 10 chains of 3 bones (~15 cm) hung on the waistband, the swing all in the first joint - ROE's long
     # skirts' numbers (root 5 deg, restore 0.2) held it stiff (user 12-19: "tifa的裙子似乎没有物理")
     "skirt": dict(BASE, gravity=6.0, damping=0.08, radius=0.02, restore=0.08, limit_root=30.0, limit_tip=50.0, move_limit=3.0,

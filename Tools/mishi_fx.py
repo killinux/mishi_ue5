@@ -42,7 +42,7 @@ import unreal
 import mishi_materials as mm
 from mishi_materials import F1, F2, F3, Graph, S, asset_tools, eal, mel, setp
 
-VERSION = 5
+VERSION = 6
 # how the effects sit in this scene's exposure: x the whole colour, x the HDR emission colours on top of that
 FX_LOOK = {
     "brightness": 1.0,
@@ -79,6 +79,10 @@ CULL = """
 float facing = dot(normalize(Surface), normalize(ToCamera));
 if ((Cull > 1.5 && facing < 0.0) || (Cull > 0.5 && Cull < 1.5 && facing > 0.0))
     alpha = 0.0;
+// gone within a metre of the camera, whole from 2.5 m (12-19): the game watches its fights from a fixed side camera, ours
+// can stand where an effect flies - 宠溺女神's skill-3 arrow passed the lens as a big grey slab, a distortion sheet tore
+// the picture.  (The game's own _CameraFadeParams are off on these: [0, inf].)
+alpha *= saturate((Depth - 100.0) / 150.0);
 """
 
 
@@ -105,7 +109,7 @@ def _soft(g):
 def _facing(g):
     """What the cull needs: the surface's normal, the way to the camera, the game's _Cull."""
     return [("Surface", g.node(unreal.MaterialExpressionVertexNormalWS, -2300), ""), ("ToCamera", g.node(unreal.MaterialExpressionCameraVectorWS, -2300), ""),
-            ("Cull", g.scalar("Cull", 0.0), "")]
+            ("Cull", g.scalar("Cull", 0.0), ""), ("Depth", g.node(unreal.MaterialExpressionPixelDepth, -2300), "")]
 
 
 def build_master(d, name, additive):
