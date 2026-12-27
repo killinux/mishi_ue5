@@ -307,13 +307,34 @@
 
 ## E. 还没做的密室（12-27 盘点）
 
-**12-27 收工时的状态 / 下次从这里开始**：
+**12-27 收工时的状态 / 下次从这里开始**（22:35 写，23:08 更新）：
 - exe：`out\package\Windows\MishiUE.exe` 12-27 21:42，30.6 GB，73 个密室、11 场战斗、10 个角色，全部在 exe 里验证过。
-- 等用户决定：**D8 MegaLights 要不要只给密室开**（密室 +12–15% 帧率，战斗 −12–20%；画面会变）。
-- 还能做的密室 54 个（下面的清单）；卡蒂雅、深月美咲、克拉拉没有衣柜（不能换装）；C7 伊娜丝三张封面是他的后背。
-- 磁盘：E 盘空闲 86.5 GB（清理后）。新密室导出后记得再跑 `python _work\scratch\dedupe_import_textures.py`；
-  空间够（约 50 GB 以上）时打包照旧用 `-Out …\out\package_new` 再换目录，不够就原地打。
+  两个仓库都已推送（见 D10）。
+- 磁盘不再是限制（12-27 22:57：E 盘空闲 593 GB、D 盘 461 GB，原因见下面"磁盘"那条的最后一段）。新密室导出后记得再跑
+  `python _work\scratch\dedupe_import_textures.py`；打包照旧用 `-Out …\out\package_new` 再换目录。
 - 检查新密室时一定逐个看脸部特写（这次露妃 7、深月美咲 18 的坏脸就是从小图里漏过去的）；导入报 `bind … apart` 警告就是这类问题。
+- 重活（Unity 导出、UE 导入、拍图、打包）开工前先看 ComfyUI 有没有占着内存和显存（收工时它在跑：内存 39 GB、显存 13.7 / 16 GB）；
+  `import_follow.py` 会自己让路，空了自己接着做。
+
+**下次要做的**（用户 12-27 23:08："都列到todo里吧，下次在做"）。按建议的先后顺序排；E1–E3 是新列的，勾选框在这里，
+其余各项的勾选框在它们原来的小节：
+
+- [ ] **E1 剩下的 54 个密室**（建议最先做）：芬妮克丝 10、艾琳 11、蜜莉安 12、奥莉拉娜 14、瑟菈 5、Sweetie Fox 1、天乃宫妃 1。
+  每位的姿势清单（各有勾选框）和"E1 的做法"在本节末尾。建议从芬妮克丝开始（她已有战斗场景）。
+  按 12-27 那 32 个的实际用时（18:08 开始、21:42 进 exe，约 3.5 小时，含中途等 ComfyUI 约 25 分钟和查修脸部问题）推算，
+  54 个约 6 小时机器时间，可以挂着跑；这是估计。包会从 30.6 GB 涨到约 45 GB（那 32 个让包涨了 8.7 GB）。
+- [ ] **E2 卡蒂雅、深月美咲、克拉拉的换装**：这三位的密室只有裸体，不能换衣服。`Tools/make_wardrobe.py` 现在只有伊娜丝、露妃、
+  琳恩、天乃宫妃；归档里高清服装模型都在（`E:\game_export\RiseOfEros\<名>\blend\pc_<id>_hd`，带 .blend 的：Kart 17 个、Misa 12 个、
+  Keleira 8 个，12-27 22:50 数的）。做法照那四位：`python Tools/make_wardrobe.py export` -> `Tools\wardrobe_import.ps1` ->
+  重跑各密室的 `level` 一步 -> `make_menu.py`、打包。E1 新做的几位要换装的话同理。
+- **D8 MegaLights 只给密室开** —— 只等用户一句话（勾选框和帧率表在 D 节）：密室帧率 +12–15%，灯变成有软阴影的真光源，画面会变；
+  战斗场景不开（开了慢 12–20%）。
+- **C7 伊娜丝三张封面**（圣誓者 姿势 4、洁律者 姿势 5、窜影者 姿势 7 拍到的是他的后背）—— 小活，做法在 C7。
+- [ ] **E3 战斗场景**：游戏 127 套服装只做了 9 场（伊娜丝 3、露妃 2、卡蒂雅 1、琳恩 1、天乃宫妃 1、芬妮克丝 1；另有蒂法、菲欧娜各一场）。
+  深月美咲、克拉拉、奥莉拉娜、蜜莉安、艾琳、瑟菈、Sweetie Fox 七位一场都没有。每场要单独做特效和镜头（`Tools/make_showcase.py`），
+  是剩下工作量最大的一块；每位没做的服装：`python _work\scratch\rooms_left.py --battles`。做哪几场等用户点。
+- **以前列过、还没动的**（勾选框在 B、C 两节）：C1 新头发推广到所有角色；C2 夜景亮度；C3 其他角色裸身的手肘；C4 膝盖权重；
+  C5 备份怎么处理、C6 皮肤 v0.3 要不要打标签（这两条要用户定）；B2–B17 的 UE5 效果（其中 B2 Movie Render Queue 成片工作量最低）。
 
 
 用户 12-27："林恩所有的密室都做完了么"、"卡迪亚的也做完了吧"、"还有哪些没做的列给我"。
@@ -349,7 +370,7 @@
 - **没做换装**：卡蒂雅、深月美咲、克拉拉都没有衣柜（`make_wardrobe.py` 只有伊娜丝、露妃、琳恩、天乃宫妃），密室里只有裸体。
 - **磁盘**：E 盘打包前只剩 32 GB（当天上午 139 GB）。每个密室约 1.1 GB（`Content` 0.5 + `Import` 0.6，每个切片都自带一整套书房的
   贴图和网格），另加烘焙（`Saved\Cooked` 35 → 约 50 GB）和包（21.9 → 30.6 GB）。所以这次没法"打到 `package_new` 再换"，是原地打包的。
-  删了 `Saved\StagedBuilds`（11.4 GB，12-19 的旧暂存包，打包脚本早不用了），现在空闲 33.8 GB。**剩下 54 个密室放不下**：
+  删了 `Saved\StagedBuilds`（11.4 GB，12-19 的旧暂存包，打包脚本早不用了），现在空闲 33.8 GB。**剩下 54 个密室放不下**（这是 21:55 的情况；22:57 起磁盘不再是限制，见本条最后一段）：
   要么先清理，要么让各切片共用书房资源。
   - **12-27 22:30 清理了**（用户："当前项目有哪些可删的" -> "能删的先删了"；盘点 `python _work\scratch\disk_inventory.py`）：
     E 盘空闲 33.8 -> **86.5 GB**。
@@ -363,6 +384,18 @@
       `out\stills` 里 11 月的对比图 2.4 GB、`out` 的旧样片 1.9 GB、`_work\scratch` 的旧临时文件约 1.4 GB（`e19_try`、两个 tar）；
       旁边的 Unity 工程 `mishi`：`_work` 11.8 GB（取包的中间文件）、`Library` 27 GB（缓存，删了重开很慢）。
     - 根本的还是 `Content\Mishi` 49.3 GB 里有 40.3 GB 是每个密室各存一份的书房，要改成共用才能解决。
+  - **12-27 22:57 磁盘不再是限制**：另一个窗口（用户让它清理 E 盘）把 `E:\game_export` 精简后搬到了 `D:\game_export`，E 盘原处留了
+    目录联接，旧路径照常可用。现在 E 盘空闲 593 GB、D 盘 461 GB，剩下的 54 个密室放得下（约 +60 GB，`Import` 去重后更少；包约 45 GB）。
+    书房共用仍值得做（`Content`、烘焙和包的体积，打包时间），但不急了。
+    - 核对过本项目脚本要用的输入都在：`RiseOfEros\_meta\_hq_materials`（54 个 json、1999 张贴图）、各角色的 `blend\pc_<id>_hd`、
+      蒂法的 `FF7Remake\Tifa\blend\PC0002_00_Tifa_Standard` 和 `Tifa_Mod_Natural`、菲欧娜的 `Vindictus\Fiona\blend\PCF_005` 和 `Fiona_BaseBody`。
+    - 那边同时删了 `D:\roe_exports`、`D:\hs2_exports`、`D:\stellarblade_exports`、`D:\venom_mods`、`D:\ninjar`、`D:\vindictus`，以及归档里的
+      xps、`_meta\mod_sources`、`_work` 缓存、已有高清版的普通版模型。本项目和 `mishi` 的流程脚本都不用它们（只有
+      `mishi\tools\research\clothes_burst` 几个旧研究脚本写着 `D:/roe_exports`）；菲欧娜用的 `D:\vindictus_exports` 和 `E:\tools\vindictus` 没动。
+    - 归档里内容相同的贴图被合并成了硬链接：**不要原地改写 `E:\game_export` 下的贴图**，要改就写到新文件再替换
+      （`hq_material_data.py` 本来就是这么写的；本项目的工具对那里只读）。`Import\<切片>\textures` 去重后同理：导出器遇到已有的贴图
+      不重写（`if (!File.Exists(dst)) File.Copy`），校正图和 4 倍头发写在 `Import\_local`；以后有工具要改某个切片的贴图，也要
+      "写新文件再替换"，否则会连带改到共用它的所有切片。
 - 过程记录：
 - Unity 导出：18:15–18:40 全部导出完（`python _work\scratch\d9_export_all.py b c k`，现在按家族字母点名；不点名不导）。
   - **导出提速**：不在目录里的姿势以前是把所有姿势资源一个个整体加载再比 id，排在后面的要加载 5–6 GB、4–7 分钟（琳恩 18 253 秒、
@@ -442,8 +475,21 @@
 - [ ] **瑟菈 5 个**：2 混沌罪火、3 幻沫泡影、6 荆棘圣女、12 猛虎啸铁、19 不朽幽魂。
 - [ ] **Sweetie Fox 1 个**：1 极乐甜心。
 
-做新角色（卡蒂雅以外的 8 位还没进过 UE 的密室）每位要多做的：`d9_export_all.py` 的角色范围现在只认 g / j / m（`postures()`
-的 `[gjm]*`），要放开；皮肤 v0.3 校正图（`tone_all.py` 的 `NUDE`，每人看一次红度）；换装要的话加进 `make_wardrobe.py`
-（现在只有伊娜丝、露妃、琳恩、天乃宫妃四位有衣柜，卡蒂雅也没有）；带会动道具、单人的姿势走 12-26 / 12-27 修好的 `Carry`。
-都只做书房（房间 10）的话，按露妃、天乃宫妃那两批的实际用时，每个约 7–10 分钟机器时间（Unity 导出 4–7 分钟，可以挂后台；
-UE 导入 2 分钟；拍检查图 1 分钟），另加每批一次封面、打包和 exe 验证（约 15 分钟）。这是估计，没有按新角色实测过。
+**E1 的做法**（12-27 那 32 个就是这么做的；都只做书房，房间 10）：
+1. Unity 导出：`python _work\scratch\d9_export_all.py h d e f i l`（按家族字母点名，不点名不导；每个 40–80 秒）。天乃宫妃姿势 1 走上面那条
+   `rip_eros_chain.py`。
+2. 皮肤 v0.3 校正图，在每位第一个切片导入前做：`Tools/skin_transfer/tone_all.py` 的 `NUDE` 加上艾琳 d、蜜莉安 e、奥莉拉娜 f、瑟菈 i、
+   Sweetie Fox l 裸体身体的材质名（看导出的 `materials.json`），每人看一次红度（`REDNESS_OWN`）。芬妮克丝注意：`NUDE["h"]` 现在是
+   战斗服的皮肤 `pc_h09_hd_skin`（12-19 她只有战斗场景时定的），密室用的是她裸体身体的材质，两个都要有校正图——做之前先看
+   `tone_all.py` 怎么取名。游戏材质缓存里没有的先取：
+   `cd E:\code\othercode\ripper_tpose; py -3 scripts\riseoferos\hq_material_data.py <id> --out E:\game_export\RiseOfEros\_meta\_hq_materials --materials <身体>,<脸>`。
+3. UE 导入 + 检查图：`python _work\scratch\import_follow.py h d e f i l`（跟着导出一个个导入、拍检查图；可续做；ComfyUI 占满时自动让路；
+   每 5 个重启一次编辑器）。导入要 0 警告；**每个密室看脸部特写**；带会动道具或单人的姿势看道具在不在（`Carry`）。
+4. 导完跑一次 `python _work\scratch\dedupe_import_textures.py`。
+5. 菜单：`Tools/make_menu.py` 加这几位的服装名（`POSTURE_SUITS`）；开场机位拍不到正面的加 `ROOM_VIEW`
+   （并行拍封面 `python _work\scratch\covers_parallel.py <几路> <字母>`，总览 `rooms_overview.py`）；没有战斗场景的五位
+   （艾琳、蜜莉安、奥莉拉娜、瑟菈、Sweetie Fox）要在密室里拍头像（`FACE_ROOM`、`FACE_CROP`）。
+6. 打包（`Tools\package.ps1 -Out …\out\package_new` 再换目录）、exe 验证（`python _work\scratch\exe_check.py menu fam=<字母> tag=<名>`：
+   每个密室用 exe 打开一次，再看几张脸的特写），勾掉上面各位的勾选框和 E1。
+
+换装要的话加进 `make_wardrobe.py`（见 E2）。
