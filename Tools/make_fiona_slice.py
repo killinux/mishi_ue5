@@ -161,6 +161,15 @@ def cues():
     # her sword's trails (Tools/fiona_fx.py bakes them into fx/): from the clip's start, as the effect player keeps time
     for part, action in (("skill_01", "skill1"), ("skill_02", "skill2"), ("skill_03", "skill3"), ("react_01", "react1")):
         out.setdefault(part, []).insert(0, {"time": 0.0, "kind": "fx", "action": action})
+    # the hits' weight (12-20 "全做"): at each cut a hit stop and a blow on the picture, her ghosts in her skill's colour
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import fiona_fx
+    import trail_fx
+    actions = {part: name for name, (part, _) in fiona_fx.ACTIONS.items()}
+    for part, colour in fiona_fx.GHOST.items():
+        extra = trail_fx.hit_cues(fiona_fx.hits(swings[part]), colour) + trail_fx.burst_cues(os.path.join(DST, "fx"), actions[part])
+        out[part] = sorted(out.get(part, []) + extra, key=lambda x: x["time"])
     out["hurt"] = [{"time": 0.0, "kind": "sfx", "file": "vo_fiona_hurt04.ogg", "volume": 1.0}]
     out["die"] = [{"time": 0.05, "kind": "sfx", "file": "vo_fiona_die01.ogg", "volume": 1.0}]
     return out

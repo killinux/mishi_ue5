@@ -284,6 +284,7 @@ def sound_cues(lengths):
 
     for part, anims in ANIMS.items():
         out = []
+        hits = []                                            # (time, strong) - for the hits' weight below
         shift = 0.0
         for anim in anims:
             for ev in ff7r_sound.anim_notifies(raw("anim_raw", "Motion/Player/PC0002_Tifa/Battle00/%s" % anim) + ".uasset", 30.0, known):
@@ -294,6 +295,8 @@ def sound_cues(lengths):
                     f = "se_tifa_" + ev["name"]
                     files[f] = have[ev["name"]]
                     out.append({"time": t, "kind": "sfx", "file": f + ".ogg", "volume": SFX_VOLUME})
+                    if any(w in ev["name"].lower() for w in STRIKE_WORDS):
+                        hits.append((t, False))
                 elif ev["kind"] == "EndAnimNotifyPlayVoice" and ev.get("name"):
                     line = voice(ev["name"])
                     if line:
@@ -306,6 +309,7 @@ def sound_cues(lengths):
                     fl = ev.get("floats") or [100.0, 8.0, 1.0, 0.35]
                     out.append({"time": t, "kind": "shake", "amplitude": round(min(0.45, 0.22 * fl[1] / 8.0), 3),
                                 "duration": round(min(max(fl[3], 0.2), 0.8), 3), "frequency": 0.3})
+                    hits.append((t, fl[1] > 10.0))
             # (the next sequence of a part plays after this one: tifa_build.py puts it a frame after the last key)
             shift += psa_seconds(anim)
         for t, name in SAID.get(part, []):
@@ -317,6 +321,7 @@ def sound_cues(lengths):
                     files["vo_tifa_en_" + line] = os.path.join(WORK, "vo_us", line + ".wav")
         if part in FX_ACTIONS and os.path.isfile(os.path.join(DST, "fx", "fx_%s.bin" % FX_ACTIONS[part])):
             out.insert(0, {"time": 0.0, "kind": "fx", "action": FX_ACTIONS[part]})
+        out += hit_weight(part, hits)
         cues[part] = sorted(out, key=lambda c: c["time"])
     for sub in ("audio", "_wav"):
         os.makedirs(os.path.join(DST, sub), exist_ok=True)
@@ -330,6 +335,19 @@ def sound_cues(lengths):
 
 
 FFMPEG = r"D:\Program Files\ffmpeg\bin\ffmpeg.exe"
+# The hits' weight (12-20, "现在想要多一些拖尾的效果" -> "全做"; AMishiCouple's cues 7-9): at each hit time stands nearly
+# still for a moment and the picture takes a blow (the game's strong shakes - strength 12 - longer and harder); while her blows
+# come one after the other she leaves ghosts behind, in her skill's colour (Tools/tifa_fx.py's looks)
+STRIKE_WORDS = ("punch", "kick", "upper", "sumersult")
+GHOST_COLOUR = {"skill_01": (1.0, 0.78, 0.4), "skill_02": (0.75, 0.88, 1.0), "skill_03": (0.35, 0.75, 1.0), "react_02": (1.0, 0.8, 0.45)}
+
+
+def hit_weight(part, hits):
+    import trail_fx
+    out = trail_fx.hit_cues(hits, GHOST_COLOUR.get(part))
+    if part in FX_ACTIONS:
+        out += trail_fx.burst_cues(os.path.join(DST, "fx"), FX_ACTIONS[part])      # (live sparks where her blows land)
+    return out
 
 
 def main():

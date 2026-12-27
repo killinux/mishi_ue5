@@ -252,6 +252,7 @@ void AMishiPlayerController::StartShots(const FString& File)
 		bool bFlag = false;
 		if (O->TryGetBoolField(TEXT("springs"), bFlag)) S.Springs = bFlag ? 1 : 0;
 		if (O->TryGetBoolField(TEXT("fx"), bFlag)) S.Fx = bFlag ? 1 : 0;
+		if (O->TryGetBoolField(TEXT("hitfx"), bFlag)) S.HitFx = bFlag ? 1 : 0;
 		if (O->TryGetBoolField(TEXT("sweat"), bFlag)) S.Sweat = bFlag ? 1 : 0;
 		if (O->TryGetNumberField(TEXT("aura"), N)) S.Aura = int32(N);
 		if (O->TryGetNumberField(TEXT("skin"), N)) S.Skin = int32(N);
@@ -427,6 +428,8 @@ void AMishiPlayerController::StepShots(float DeltaTime)
 			C->bSprings = S.Springs > 0;
 		if (S.Fx >= 0)
 			C->bFx = S.Fx > 0;
+		if (S.HitFx >= 0)
+			C->bHitFx = S.HitFx > 0;
 		if (S.Sweat >= 0)
 			C->bSweat = S.Sweat > 0;
 		if (S.Aura >= 0)
@@ -1192,6 +1195,7 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 			}
 		if (WasInputKeyJustPressed(EKeys::SpaceBar)) C->bAuto = !C->bAuto;
 		if (WasInputKeyJustPressed(EKeys::V)) C->VoiceLanguage = (C->VoiceLanguage + 1) % 3;
+		if (WasInputKeyJustPressed(EKeys::Y)) C->bHitFx = !C->bHitFx;          // the hits' weight: stop, blow, ghosts (12-20)
 		if (WasInputKeyJustPressed(EKeys::M)) C->SetShowHim(!C->bShowHim);                                 // him: there / hidden
 		if (WasInputKeyJustPressed(EKeys::K) && C->bShowHim) C->SetHisStyle(1 - C->HisShownStyle);         // his skin / the game's silhouette
 		if (WasInputKeyJustPressed(EKeys::X)) C->SetSfx(!C->bSfx);

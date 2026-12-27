@@ -176,6 +176,52 @@ def uv_scale(path):
     return out
 
 
+def bind_conflict(path):
+    """The bone that two skinned meshes of a file bind at different places, and how far apart (centimetres of the file):
+    (distance, bone, mesh, other mesh) of the worst one, or None.  (12-27: a body's hair bound with the head elsewhere than the
+    body has it - Unreal takes ONE bind pose for a bone, the hair's, and the body's skin on that bone goes the distance away:
+    Keleira's face drawn out a metre.  MishiUeExport.Rebind writes such a mesh bound where the bones stand.)"""
+    root = read(path)
+    objects, links = root.find("Objects"), root.find("Connections")
+    if objects is None or links is None:
+        return None
+    geometry = {g.props[0] for g in objects.all("Geometry")}
+    models = {m.props[0]: m for m in objects.all("Model")}
+    deformers = {d.props[0]: d for d in objects.all("Deformer")}
+    of_model, skin_of, clusters_of, bone_of = {}, {}, {}, {}
+    for c in links.all("C"):
+        if c.props[0] != "OO":
+            continue
+        child, parent = c.props[1], c.props[2]
+        if child in geometry and parent in models:
+            of_model[child] = parent
+        elif child in deformers and parent in geometry:
+            skin_of[parent] = child
+        elif child in deformers and parent in deformers:
+            clusters_of.setdefault(parent, []).append(child)
+        elif child in models and parent in deformers:
+            bone_of[parent] = child
+    seen, worst = {}, None
+    for gid in geometry:
+        if gid not in of_model:
+            continue
+        mesh = _name(models[of_model[gid]].props[1])
+        for cid in clusters_of.get(skin_of.get(gid), []):
+            link = deformers[cid].find("TransformLink")
+            if link is None or cid not in bone_of:
+                continue
+            m = link.props[0]
+            bone = _name(models[bone_of[cid]].props[1])
+            here = (m[12], m[13], m[14])
+            if bone in seen and seen[bone][0] != mesh:
+                d = math.sqrt(sum((a - b) ** 2 for a, b in zip(here, seen[bone][1])))
+                if worst is None or d > worst[0]:
+                    worst = (d, bone, seen[bone][0], mesh)
+            else:
+                seen[bone] = (mesh, here)
+    return worst
+
+
 def _through(m, x, y, z):
     """A point through an FBX matrix: 16 numbers, row after row, the translation in the last row."""
     return (x * m[0] + y * m[4] + z * m[8] + m[12], x * m[1] + y * m[5] + z * m[9] + m[13], x * m[2] + y * m[6] + z * m[10] + m[14])

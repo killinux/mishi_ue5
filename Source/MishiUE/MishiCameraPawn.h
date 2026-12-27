@@ -10,6 +10,7 @@
 
 class UCameraComponent;
 class UDirectionalLightComponent;
+class UMaterialInstanceDynamic;
 class AMishiCouple;
 
 UCLASS()
@@ -198,6 +199,13 @@ private:
 	void CutView();
 	float ShakeAmplitude = 0.f, ShakeSeconds = 0.f, ShakeFrequency = 18.f, ShakeClock = 0.f;
 	FDelegateHandle ShakeHandle;
+	// a hit's blow on the picture (the scene's OnPulse): colour fringes and M_Mishi_HitPulse (a blur out from the middle, a
+	// flash at the edges) weighted in, dying away
+	float PulseStrength = 0.f, PulseSeconds = 0.f, PulseClock = 0.f;
+	FDelegateHandle PulseHandle;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PulseMid;
+	void UpdatePulse(float DeltaSeconds);
 	bool bCut = true;
 	struct FFade
 	{

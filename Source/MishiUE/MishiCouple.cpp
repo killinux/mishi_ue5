@@ -7,12 +7,19 @@
 #include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "HAL/PlatformTime.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Misc/PackageName.h"
 #include "Sound/SoundBase.h"
 #include "Misc/Paths.h"
 
@@ -192,6 +199,10 @@ void AMishiCouple::BeginPlay()
 		if (!SkinCollection)
 			UE_LOG(LogMishi, Warning, TEXT("no MPC_Mishi: the skin shows no sweat and no blush"));
 	}
+	if (!GhostMaterial)
+		GhostMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mishi/Materials/Hit/M_Mishi_Ghost.M_Mishi_Ghost"));
+	if (!HitSparks && FPackageName::DoesPackageExist(TEXT("/Game/Mishi/Fx/NS_MishiHitSparks")))
+		HitSparks = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Mishi/Fx/NS_MishiHitSparks.NS_MishiHitSparks"));
 	// the bodies' poses after this actor's tick, which sets their clips and times
 	Her->AddTickPrerequisiteActor(this);
 	His->AddTickPrerequisiteActor(this);
@@ -291,13 +302,37 @@ void AMishiCouple::SetOutfit(int32 Index)
 	{
 		// her own body again
 		Dress->Wear(nullptr, nullptr);
-		Her->SetVisibility(true);
+		ShowHerBody(true);
 		return;
 	}
 	// the other body rides on hers: every bone of the same name where hers is (her clips, her bone cloth), the rest under their
 	// parents; hers stays animated (it is always ticked) but out of the picture
 	Dress->Wear(Mesh, Her);
-	Her->SetVisibility(false);
+	ShowHerBody(false);
+}
+
+void AMishiCouple::ShowHerBody(bool bShow)
+{
+	// A toy she carries is in her own body's file (the Unity export's Carry: a room's cushion she leans on, a wand in her hand -
+	// her clips move it).  Its slot has the stand-in material's name as his body's has (the game draws the cushion as it draws
+	// him) or the toy's own (pc_toy001_nk).  It is not her: it stays where it is when another body rides on hers - only her
+	// own sections go (12-26: dressed, she leaned on nothing; Luf's posture 19 would have held nothing).
+	const TArray<FName> Names = Her->GetMaterialSlotNames();
+	TArray<int32> Toys;
+	for (int32 I = 0; I < Names.Num(); ++I)
+		if (Names[I] == TEXT("MaleBody") || Names[I].ToString().Contains(TEXT("toy"), ESearchCase::IgnoreCase))
+			Toys.Add(I);
+	if (Toys.Num() == 0)
+	{
+		Her->SetVisibility(bShow);
+		return;
+	}
+	Her->SetVisibility(true);
+	const int32 Slots = Her->GetNumMaterials();
+	for (int32 Lod = 0; Lod < Her->GetNumLODs(); ++Lod)
+		for (int32 I = 0; I < Slots; ++I)
+			if (!Toys.Contains(I))
+				Her->ShowMaterialSection(I, INDEX_NONE, bShow, Lod);       // (no section named: the slot itself)
 }
 
 void AMishiCouple::ToggleClothes()
@@ -341,6 +376,14 @@ void AMishiCouple::Enter(const FString& PartName, float Blend)
 	PartIndex = Index;
 	PartTime = 0.f;
 	CueIndex = 0;
+	// (a skill cut short: no more ghosts of it, and a hit stop of its last blow lets go)
+	GhostEmitLeft = 0.f;
+	if (HitStopUntil > 0.0)
+	{
+		HitStopUntil = 0.0;
+		if (UWorld* W = GetWorld())
+			UGameplayStatics::SetGlobalTimeDilation(W, 1.f);
+	}
 	// a part cut short (another button in the middle of a skill): the unit goes back to its place, the game's camera lets go
 	if (bHome && !(bMoving ? MoveTo : GetActorLocation()).Equals(HomeXform.GetLocation(), 1.0))
 		StartMove(HomeXform.GetLocation(), 0.2f);
@@ -429,6 +472,15 @@ void AMishiCouple::SkipCues()
 			OnCamera.Broadcast(C.Time + C.Duration - PartTime, C.Fov, C.Pos, C.Rot);
 		else if (C.Kind == 6 && bFx)
 			Fx.Play(C.Action, PartTime - C.Time, FxMesh, FxMaterials);
+		else if (C.Kind == 9 && bHitFx && PartTime < C.Time + C.Duration)
+		{
+			// (12-20: shots seek into a skill - her ghosts' run started before this moment goes on for what is left of it)
+			GhostEmitLeft = C.Time + C.Duration - PartTime;
+			GhostEvery = FMath::Max(C.Frequency, 0.02f);
+			GhostLife = FMath::Max(C.Radius, 0.05f);
+			GhostColour = C.Colour;
+			GhostTimer = 0.f;
+		}
 	}
 }
 
@@ -521,6 +573,8 @@ FVector AMishiCouple::UnityDirToWorld(const FVector& D) const
 void AMishiCouple::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	StepHitStop();
+	StepGhosts(DeltaSeconds);
 	const FMishiPart* P = PartNow();
 	if (!bReady || !P)
 		return;
@@ -616,6 +670,129 @@ void AMishiCouple::FireCues()
 			OnCamera.Broadcast(C.Duration, C.Fov, C.Pos, C.Rot);
 		else if (C.Kind == 6 && bFx)
 			Fx.Play(C.Action, PartTime - C.Time, FxMesh, FxMaterials);      // they run on by themselves, past the part's end
+		else if (C.Kind == 7 && bHitFx)
+			StartHitStop(C.Duration, C.Amplitude);
+		else if (C.Kind == 8 && bHitFx)
+			OnPulse.Broadcast(FMath::Clamp(C.Amplitude, 0.f, 1.f), FMath::Max(C.Duration, 0.05f));
+		else if (C.Kind == 10 && bHitFx && HitSparks)
+		{
+			// the hit's place: the unit's space (Unity) -> the world, as the baked effects place theirs (FMishiFx::Draw)
+			const FVector At = Home().TransformPosition(FVector(-C.Pos.X, C.Pos.Z, C.Pos.Y) * 100.0);
+			if (UNiagaraComponent* N = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitSparks, At, FRotator::ZeroRotator, FVector(1.0),
+				true, true, ENCPoolMethod::AutoRelease))
+				N->SetVariableLinearColor(TEXT("User.Tint"), C.Colour * FMath::Max(C.Amplitude, 0.f));
+		}
+		else if (C.Kind == 9 && bHitFx)
+		{
+			GhostEmitLeft = C.Duration;
+			GhostEvery = FMath::Max(C.Frequency, 0.02f);
+			GhostLife = FMath::Max(C.Radius, 0.05f);
+			GhostColour = C.Colour;
+			GhostTimer = 0.f;
+		}
+	}
+}
+
+void AMishiCouple::StartHitStop(float RealSeconds, float Speed)
+{
+	// The world's clock nearly stops - her clips, the effects, the camera's shake - for a moment of real time; Tick (on the
+	// stopped clock) lets it go again by the wall clock.
+	if (UWorld* W = GetWorld())
+	{
+		UGameplayStatics::SetGlobalTimeDilation(W, FMath::Clamp(Speed, 0.01f, 1.f));
+		HitStopUntil = FPlatformTime::Seconds() + FMath::Clamp(RealSeconds, 0.f, 0.3f);
+	}
+}
+
+void AMishiCouple::StepHitStop()
+{
+	if (HitStopUntil > 0.0 && FPlatformTime::Seconds() >= HitStopUntil)
+	{
+		HitStopUntil = 0.0;
+		if (UWorld* W = GetWorld())
+			UGameplayStatics::SetGlobalTimeDilation(W, 1.f);
+	}
+}
+
+void AMishiCouple::LeaveGhost()
+{
+	// the body she shows: her own, or the outfit that follows hers bone by bone
+	const bool bDressed = Dress && Dress->IsVisible() && Dress->GetSkinnedAsset();
+	USkinnedMeshComponent* Source = bDressed ? static_cast<USkinnedMeshComponent*>(Dress) : static_cast<USkinnedMeshComponent*>(Her);
+	if (!Source || !Source->GetSkinnedAsset() || !GhostMaterial)
+		return;
+	int32 Use = GhostNext;
+	if (Ghosts.Num() < 8)
+	{
+		Use = Ghosts.Num();
+		FGhost G;
+		G.Mesh = NewObject<UPoseableMeshComponent>(this, NAME_None, RF_Transient);
+		G.Mesh->SetupAttachment(Origin);
+		G.Mesh->SetUsingAbsoluteLocation(true);
+		G.Mesh->SetUsingAbsoluteRotation(true);
+		G.Mesh->SetUsingAbsoluteScale(true);
+		G.Mesh->SetCastShadow(false);
+		G.Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		G.Mesh->bAffectDynamicIndirectLighting = false;
+		G.Mesh->SetVisibleInRayTracing(false);
+		G.Mesh->RegisterComponent();
+		G.Mesh->SetVisibility(false);
+		GhostMeshes.Add(G.Mesh);
+		Ghosts.Add(G);
+	}
+	FGhost& G = Ghosts[Use];
+	GhostNext = (Use + 1) % 8;
+	if (G.Mesh->GetSkinnedAsset() != Source->GetSkinnedAsset())
+	{
+		G.Mesh->SetSkinnedAssetAndUpdate(Source->GetSkinnedAsset());
+		G.Mids.Reset();
+		for (int32 S = 0; S < G.Mesh->GetNumMaterials(); ++S)
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(GhostMaterial, this);
+			G.Mesh->SetMaterial(S, M);
+			G.Mids.Add(M);
+		}
+	}
+	if (bDressed)
+	{
+		G.Mesh->BoneSpaceTransforms = Dress->BoneSpaceTransforms;
+		G.Mesh->MarkRefreshTransformDirty();
+	}
+	else
+		G.Mesh->CopyPoseFromSkeletalComponent(Her);
+	G.Mesh->SetWorldTransform(Source->GetComponentTransform());
+	G.Mesh->SetVisibility(true);
+	G.Age = 0.f;
+	G.Life = GhostLife;
+	for (UMaterialInstanceDynamic* M : G.Mids)
+		M->SetVectorParameterValue(TEXT("Colour"), GhostColour);
+}
+
+void AMishiCouple::StepGhosts(float DeltaSeconds)
+{
+	if (GhostEmitLeft > 0.f && bHitFx && bReady)
+	{
+		GhostEmitLeft -= DeltaSeconds;
+		GhostTimer -= DeltaSeconds;
+		if (GhostTimer <= 0.f)
+		{
+			GhostTimer += GhostEvery;
+			LeaveGhost();
+		}
+	}
+	for (FGhost& G : Ghosts)
+	{
+		if (!G.Mesh || !G.Mesh->IsVisible())
+			continue;
+		G.Age += DeltaSeconds;
+		const float Left = G.Life > 0.f ? 1.f - G.Age / G.Life : 0.f;
+		if (Left <= 0.f || !bHitFx)
+		{
+			G.Mesh->SetVisibility(false);
+			continue;
+		}
+		for (UMaterialInstanceDynamic* M : G.Mids)
+			M->SetScalarParameterValue(TEXT("Opacity"), Left * Left);
 	}
 }
 

@@ -57,7 +57,10 @@ TITLES = {"a08": "伊娜丝 · 嫉妒女神（a08）", "a06": "伊娜丝 · 审�
           # suit_Ines_13_name = 圣狩者 ("O Holy Hunter", the 12-11 update); skills 寒锋破雪 / 寒锋制裁 (frost blade)
           "a13": "伊娜丝 · 圣狩者（a13）",
           # suit_Fen_9_name = 宠溺女神 ("The Goddess of Indulgence"; Fen = 芬妮克丝 Phoenix, letter h); skills 宠爱狙击 / 怒涛射击
-          "h09": "芬妮克丝 · 宠溺女神（h09）"}
+          "h09": "芬妮克丝 · 宠溺女神（h09）",
+          # suit_Kart_10_name = 摸金丽影 ("Tombshadow"; Kart = 卡蒂雅, letter b); skills 弹雨 / 枪斧处决 (user 12-20 "把卡蒂雅的摸金丽影的
+          # 战斗和蜜室也加入进来"; her room is posture 19)
+          "b10": "卡蒂雅 · 摸金丽影（b10）"}
 # the skill sheet's actions that drive each part
 SHEET_ACTION = {"skill_01": "skill1", "skill_02": "skill2", "skill_03": "skill3", "hurt": "hurt", "die": "die"}
 # The unit's looping buff timeline - the "ur" aura of an ultra-rare suit: flames and sparks round her, FX_H_demonize_ur on the

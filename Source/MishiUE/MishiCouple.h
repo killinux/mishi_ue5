@@ -12,7 +12,10 @@ class UPointLightComponent;
 
 class UAnimSequence;
 class UAudioComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UPoseableMeshComponent;
+class UNiagaraSystem;
 class UMaterialParameterCollection;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -27,6 +30,8 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FMishiShakeEvent, float /*Amplitude*/, fl
 /** The game's own camera takes over for a while (a skill's camera track): seconds (0: it ends now), vertical field of view, where
  *  it stands and how it is turned in the unit's space (Unity). */
 DECLARE_MULTICAST_DELEGATE_FourParams(FMishiCameraEvent, float /*Seconds*/, float /*Fov*/, const FVector& /*PosU*/, const FQuat& /*RotU*/);
+/** A hit lands: the picture takes a blow (colour fringes, a blur outward, a flash at the edges) - how hard (0..1), how long. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FMishiPulseEvent, float /*Strength*/, float /*Seconds*/);
 
 UCLASS()
 class MISHIUE_API AMishiCouple : public AActor
@@ -201,6 +206,23 @@ public:
 	FMishiSoundEvent OnSound;
 	FMishiShakeEvent OnShake;
 	FMishiCameraEvent OnCamera;
+	FMishiPulseEvent OnPulse;
+
+	/** The hits' weight (12-20): a hit stops time for a moment, the picture takes a blow, a fast move leaves ghosts of her
+	 *  behind, live sparks fly from the hit - the slice's "hitstop" / "pulse" / "afterimage" / "burst" cues.  Off: none of them
+	 *  (key Y, the HUD's 打击 button, a shot's "hitfx"). */
+	UPROPERTY(EditAnywhere, Category = "Mishi")
+	bool bHitFx = true;
+
+	/** The ghosts' material (an additive glow brightest at the rims: Tools/mishi_hitfx.py); its "Colour" and "Opacity" set per
+	 *  ghost.  Loaded at play when the import has not set it. */
+	UPROPERTY(EditAnywhere, Category = "Mishi")
+	TObjectPtr<UMaterialInterface> GhostMaterial;
+
+	/** The hits' live sparks (a Niagara system with a LinearColor user parameter "Tint": Tools/mishi_niagara.py).  Loaded at play
+	 *  when the import has not set it; none: no sparks. */
+	UPROPERTY(EditAnywhere, Category = "Mishi")
+	TObjectPtr<UNiagaraSystem> HitSparks;
 
 	/** Where the couple was placed.  A skill carries the actor away from it and back - the unit's dash to the one it attacks, as
 	 *  the game's timeline moves it; the clips are made for that: without it she would slide back where the unit should have gone. */
@@ -240,6 +262,8 @@ public:
 	int32 NudeOutfit() const { return Data.Outfits.IndexOfByPredicate([](const FMishiOutfit& O) { return O.bNude; }); }
 	/** "隐藏衣服": the nude outfit on, or back to the one she wore before. */
 	void ToggleClothes();
+	/** Her own body in or out of the picture (out while another body rides on it) - a toy she carries stays in it. */
+	void ShowHerBody(bool bShow);
 	USkeletalMeshComponent* GetHim() const { return His; }
 
 	/** A point / direction given in Unity's space relative to the couple's origin, in Unreal's world. */
@@ -285,6 +309,26 @@ private:
 	void FireCues();
 	float SfxVolumeNow = 0.f;
 	void StepSkin(float DeltaSeconds);
+
+	// the hits' weight: a stop of time (real seconds: the world's own clock is the one stopped) and the ghosts
+	double HitStopUntil = 0.0;
+	struct FGhost
+	{
+		UPoseableMeshComponent* Mesh = nullptr;
+		TArray<UMaterialInstanceDynamic*> Mids;
+		float Age = 0.f, Life = 0.f;
+	};
+	// (the components hold their materials; this keeps the components from the garbage collector)
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseableMeshComponent>> GhostMeshes;
+	TArray<FGhost> Ghosts;
+	int32 GhostNext = 0;
+	float GhostEmitLeft = 0.f, GhostEvery = 0.05f, GhostTimer = 0.f, GhostLife = 0.3f;
+	FLinearColor GhostColour = FLinearColor(1.f, 0.8f, 0.5f);
+	void StartHitStop(float RealSeconds, float Speed);
+	void StepHitStop();
+	void LeaveGhost();
+	void StepGhosts(float DeltaSeconds);
 
 	bool LoadSlice();
 	void PlaceBodies();

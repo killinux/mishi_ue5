@@ -1,152 +1,160 @@
-"""Mishi UE5: Tifa's strikes as trails, baked into the effect player's own file (Import/tifa_s01/fx/: fx_<action>.bin,
-fx_index.json, fx_materials.json, fx_textures.json) - user 12-19 picked "技能没有声音和特效" from the list of what was rough.
+"""Mishi UE5: Tifa's strikes - trails, sparks, hits and a look per skill - baked for the effect player (Import/tifa_s01/fx/).
+User 12-19 picked "技能没有声音和特效"; 12-20 "现在想要多一些拖尾的效果" -> "全做".
 
     python Tools/tifa_fx.py            (after Tools/tifa_build.py has written Import/tifa_s01/tifa_strikes.json)
 
-Her game's effects are Cascade particle systems (FX_PC0002_Burst04_Hand_01 ...) on textures shared across the game: neither
-UE Viewer nor our player takes them.  What she strikes with is known, though: tifa_strikes.json has, every frame of each
-clip, the line of each fist's knuckles and each foot from ankle to toe.  As Fiona's sword (Tools/fiona_fx.py): each frame of
-the bake is a ribbon over the last TRAIL seconds of each limb's sweep (Catmull-Rom between the frames - a spinning kick moves
-a foot half a metre in one), bright where the limb moves fast and fading with age; her four limbs in one mesh.  The ribbon is
-the segment widened about its middle (a fist's 8 cm knuckle line is a thread).  The picture is drawn here (a soft band,
-brightest along its middle, with streaks along the sweep), through ROE's UnlitMaster particle shader, additive.
-Her strikes are fast - 25-60 m/s for a fist in her spins (measured 12-20; Fiona's sword 3-12): the brightness is scaled to them.
+Her game's effects are Cascade particle systems on textures shared across the game: neither UE Viewer nor our player takes
+them.  What she strikes with is known: tifa_strikes.json has, every frame of each clip, the line of each fist's knuckles and
+each foot from ankle to toe.  When she hits is her game's own word: her clips' notifies (Tools/ff7r_sound.py) - each camera
+shake, and each sound of a punch / kick / upper / somersault.  Tools/trail_fx.py draws the rest (its docstring): a white-hot
+core over a coloured glow whose tail breaks up, the air bent behind, sparks, at each hit a shock ring + speed lines + a flash,
+the fastest limbs lit.  Per skill its own look:
+  skill 1 (her ability, B_AtkBurst04)     gold, lightning about the fists
+  skill 2 (limit 1, Somersault)           white light, the feet's sweep long - crescents
+  skill 3 (limit 2, Dolphin Blow)         water: the sparks are drops, a ring of spray while she spins (her tornado), a splash
+                                          and a ring on the ground where she lands (its "splash" sound)
+  react 2 (her Vision)                    gold, fewer sparks
+Her strikes are fast - 25-60 m/s for a fist in her spins (measured 12-20; Fiona's sword 3-12): the speeds are scaled to them.
 """
+import glob
 import json
 import os
-import struct
+import sys
 
 import numpy as np
-from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import trail_fx as T  # noqa: E402
+import ff7r_sound  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DST = os.path.join(ROOT, "Import", "tifa_s01")
 FX = os.path.join(DST, "fx")
-MAT, TEX = "tifa_trail", "tifa_trail.png"
-# per action: the clip, the trail's colour (skill 1 her ability: gold; limit 1 Somersault: white light; limit 2 Dolphin Blow:
-# water - its splash and tornado)
-ACTIONS = {"skill1": ("skill_01", (1.0, 0.80, 0.50)), "skill2": ("skill_02", (0.80, 0.90, 1.0)),
-           "skill3": ("skill_03", (0.45, 0.80, 1.0)), "react2": ("react_02", (1.0, 0.85, 0.60))}
-LIMBS = {"fist_l": 3.0, "fist_r": 3.0, "foot_l": 2.0, "foot_r": 2.0}     # how much wider than the segment the ribbon is (from the
-# skill camera, 6-10 m off, a fist's 16 cm was a thread)
-TRAIL = 0.12            # seconds of sweep a frame shows
-SUB = 4                 # samples between two frames
-SPEED_LO, SPEED_HI = 6.0, 24.0     # m/s: dark below, full above
+WORK = os.path.join(ROOT, "_work", "tifa_src")
+ANIM = os.path.join(WORK, "anim_raw", "End", "Content", "GameContents", "Motion", "Player", "PC0002_Tifa", "Battle00")
+PREFIX = "tifa_fx"
+LIMBS = {"fist_l": 3.0, "fist_r": 3.0, "foot_l": 2.0, "foot_r": 2.0}     # how much wider the ribbon is than the segment
+GOLD, LIGHT, WATER = (1.0, 0.76, 0.32), (0.78, 0.9, 1.0), (0.3, 0.72, 1.0)
+BASE = {"trail": 0.12, "lo": 6.0, "hi": 24.0, "width": {"core": 0.55, "glow": 1.6, "haze": 2.2}, "sparks": 5, "light": 3.0, "prefix": PREFIX}
+ACTIONS = {
+    "skill1": ("skill_01", "B_AtkBurst04_0", dict(BASE, colour=GOLD, core=(10, 9, 7), glow=tuple(np.array(GOLD) * 5), theme="lightning")),
+    # (white light read as nothing on the bright stage at the glow of the others - 12-20: stronger)
+    "skill2": ("skill_02", "B_AtkLimit01_0", dict(BASE, colour=LIGHT, core=(14, 15, 16), glow=tuple(np.array(LIGHT) * 9), theme="crescent")),
+    "skill3": ("skill_03", "B_AtkLimit02_0", dict(BASE, colour=WATER, core=(7, 9, 11), glow=tuple(np.array(WATER) * 5), theme="water",
+                                                spark_colour=(0.75, 0.9, 1.0))),
+    "react2": ("react_02", "B_Vision01_0", dict(BASE, colour=GOLD, core=(9, 8, 6), glow=tuple(np.array(GOLD) * 4), sparks=2, theme=None)),
+}
+STRIKE_WORDS = ("punch", "kick", "upper", "sumersult", "hand")
 
 
-def catmull(P, sub):
-    n = len(P)
-    out = []
-    for i in range(n - 1):
-        p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, n - 1)]
-        for k in range(sub):
-            t = k / sub
-            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
-    out.append(P[-1])
-    return np.array(out)
+def known_names():
+    se = {os.path.splitext(f)[0] for f in os.listdir(os.path.join(WORK, "se"))} if os.path.isdir(os.path.join(WORK, "se")) else set()
+    return se
 
 
-def limb(track, widen, fps, tint):
-    """One limb's ribbon every frame: [(pos, nor, uv, col)], the vertex count, the indices."""
-    base, tip = np.array(track["base"], np.float64), np.array(track["tip"], np.float64)
-    mid, half = (base + tip) / 2, (tip - base) / 2 * widen
-    a_s, b_s = catmull(mid - half, SUB), catmull(mid + half, SUB)
-    centre = (a_s + b_s) / 2
-    speed = np.r_[0, np.linalg.norm(np.diff(centre, axis=0), axis=1) * fps * SUB]
-    k = np.ones(SUB * 2) / (SUB * 2)
-    speed = np.convolve(speed, k, mode="same")
-    n_samples = int(round(TRAIL * fps * SUB)) + 1
-    nv = n_samples * 2
-    idx = []
-    for i in range(n_samples - 1):
-        a, b, c, d = 2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3
-        idx += [a, b, c, b, d, c]
-    frames = []
-    for f in range(len(base)):
-        js = np.clip(np.arange(f * SUB, f * SUB - n_samples, -1), 0, None)          # newest first
-        age = np.arange(n_samples) / (n_samples - 1)
-        bright = np.clip((speed[js] - SPEED_LO) / (SPEED_HI - SPEED_LO), 0, 1) * (1 - age) ** 1.5
-        pos = np.empty((nv, 3)); pos[0::2] = a_s[js]; pos[1::2] = b_s[js]
-        side = b_s[js] - a_s[js]
-        along = np.gradient(centre[js], axis=0)
-        nrm = np.cross(side, along); nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
-        nor = np.repeat(nrm, 2, axis=0)
-        uv = np.zeros((nv, 4)); uv[0::2, 0] = age; uv[1::2, 0] = age; uv[0::2, 1] = 0.0; uv[1::2, 1] = 1.0
-        col = np.zeros((nv, 4), dtype=np.uint8)
-        rgb = (np.clip(np.outer(bright, tint), 0, 1) * 255).astype(np.uint8)
-        col[0::2, :3] = rgb; col[1::2, :3] = rgb
-        a = (np.clip(bright, 0, 1) * 255).astype(np.uint8)
-        col[0::2, 3] = a; col[1::2, 3] = a
-        frames.append((pos, nor, uv, col))
-    return frames, nv, np.array(idx, dtype=np.int32)
+def events(anim, length):
+    """(hit times, {sound name: [times]}) from the clip's own notifies."""
+    path = os.path.join(ANIM, anim + ".uasset")
+    if not os.path.isfile(path):
+        print("  (no %s - Tools/make_tifa_slice.py saves it from the game) - no hits" % path)
+        return [], {}
+    ev = ff7r_sound.anim_notifies(path, length, known_names())
+    sounds = {}
+    for e in ev:
+        if e["kind"] == "EndAnimNotifyPlayCharacterSound" and e.get("name"):
+            sounds.setdefault(e["name"], []).append(e["time"])
+    hits = [e["time"] for e in ev if e["kind"] == "EndBattleCameraShakeNotify"]
+    hits += [t for n, ts in sounds.items() if any(w in n.lower() for w in STRIKE_WORDS) for t in ts]
+    hits = sorted(hits)
+    merged = []
+    for t in hits:
+        if not merged or t - merged[-1] > 0.1:
+            merged.append(t)
+    return merged, sounds
 
 
-def write(path, fps, frames, idx):
-    body = bytearray()
-    offsets = []
-    head = 24
-    for pos, nor, uv, col in frames:
-        offsets.append(head + len(body))
-        body += struct.pack("<ii", 1, 0)                                   # records, lights
-        body += struct.pack("<iiii", 1, len(pos), len(idx), 0)             # batch id, verts, indices, elements
-        body += pos.astype("<f4").tobytes() + nor.astype("<f4").tobytes() + uv.astype("<f4").tobytes()
-        body += col.tobytes() + idx.astype("<i4").tobytes()
-    table = head + len(body)
-    with open(path, "wb") as f:
-        f.write(b"MFX1" + struct.pack("<ii", fps, len(frames)) + b"\0\0\0\0" + struct.pack("<q", table))
-        f.write(body)
-        f.write(np.array(offsets, dtype="<i8").tobytes())
+def lightning(action, limbs, sim, look):
+    """Arcs about a fast fist: a few short jagged lines, new every frame."""
+    rng = np.random.default_rng(3)
+    for f in range(len(action.frames)):
+        heads, tails, alpha = [], [], []
+        for L in limbs[:2]:                                  # (the fists)
+            k = min(f * T.SUB, len(L.speed) - 1)
+            b = float(np.clip((L.speed[k] - look["lo"]) / (look["hi"] - look["lo"]), 0, 1))
+            if b < 0.45:
+                continue
+            for _ in range(2):
+                p = L.c[k].copy()
+                d = rng.normal(0, 1, 3); d /= np.linalg.norm(d)
+                for _ in range(5):
+                    q = p + (d + rng.normal(0, 0.7, 3)) * 0.05
+                    heads.append(q); tails.append(p); alpha.append(b)
+                    p = q
+        if heads:
+            action.add(f, "arcs", 2, PREFIX + "_spark", T.streaks(np.array(heads), np.array(tails), np.full(len(heads), 0.0035),
+                                                                 (1.0, 0.95, 0.8), np.array([10, 8, 4]), np.array(alpha)))
 
 
-def texture(path):
-    """The band: brightest along its middle (a soft line), streaked along the sweep (u), fading at its far end."""
-    w, h = 512, 128
-    u = np.linspace(0, 1, w)[None, :]
-    v = np.linspace(-1, 1, h)[:, None]
-    rng = np.random.default_rng(7)
-    streak = np.repeat(rng.random((h, 1)), w, 1)
-    streak = np.clip(np.convolve(streak[:, 0], np.ones(5) / 5, mode="same"), 0, 1)[:, None] * np.ones((1, w))
-    core = np.exp(-(v / 0.18) ** 2)
-    glow = np.exp(-(v / 0.55) ** 2) * 0.45
-    a = np.clip((core + glow * (0.6 + 0.4 * streak)) * (1 - u) ** 0.6, 0, 1)
-    rgb = np.clip(0.75 + 0.25 * core, 0, 1)
-    img = np.dstack([np.broadcast_to(rgb, a.shape)] * 3 + [a])
-    Image.fromarray((img * 255).astype(np.uint8), "RGBA").save(path)
+def water(action, limbs, sim, look, sounds):
+    """Spray while she spins (her tornado: from its sound on), a splash and a ring on the ground at the end (its splash)."""
+    rng = np.random.default_rng(5)
+    fps = action.fps
+    centre = lambda f: np.mean([L.c[min(f * T.SUB, len(L.c) - 1)] for L in limbs], axis=0)
+    for t0 in sounds.get("B_AtkLimit02_0_tornado", []):
+        for f in range(int(t0 * fps), min(int((t0 + 1.5) * fps), len(action.frames))):
+            c = centre(f)
+            for _ in range(6):
+                a = rng.uniform(0, 2 * np.pi)
+                r = rng.uniform(0.5, 1.0)
+                at = c + np.array([np.cos(a) * r, rng.uniform(-0.6, 0.6), np.sin(a) * r])
+                tang = np.array([-np.sin(a), 0.4, np.cos(a)]) * rng.uniform(4, 7)
+                sim.emit(f, at, tang, rng.uniform(0.3, 0.6), rng.uniform(0.006, 0.012), (0.7, 0.9, 1.0), np.array([3, 5, 7]))
+    # Dolphin Blow's end: the water bursts up from the ground under her (its "splash" sound) - a column of drops, falling back,
+    # and a ring running out over the ground
+    for t0 in sounds.get("B_AtkLimit02_0_splash", []):
+        f0 = int(t0 * fps)
+        c = centre(min(f0, len(action.frames) - 1))
+        ground = np.array([c[0], 0.02, c[2]])
+        for _ in range(260):
+            a = rng.uniform(0, 2 * np.pi)
+            r = rng.uniform(0, 0.45)
+            v = np.array([np.cos(a) * rng.uniform(0.5, 2.5), rng.uniform(6, 13), np.sin(a) * rng.uniform(0.5, 2.5)])
+            sim.emit(f0 + rng.integers(0, 6), ground + np.array([np.cos(a) * r, 0.05, np.sin(a) * r]), v, rng.uniform(0.8, 1.5),
+                     rng.uniform(0.015, 0.035), (0.8, 0.93, 1.0), np.array([5, 8, 12]))
+        for k in range(42):
+            t = k / 41.0
+            action.add(f0 + k, "ring", 0, PREFIX + "_ring", T.ring(ground, (0, 1, 0), 0.3 + 2.6 * t ** 0.5, look["colour"], np.array([8, 14, 22]),
+                                                                  (1 - t) ** 1.2))
 
 
 def main():
     st = json.load(open(os.path.join(DST, "tifa_strikes.json")))
     fps = st["fps"]
     os.makedirs(os.path.join(FX, "textures"), exist_ok=True)
-    texture(os.path.join(FX, "textures", TEX))
+    for old in glob.glob(os.path.join(FX, "fx_*.bin")):
+        os.remove(old)                                       # (this script's own bake from before)
+    tex = T.textures(os.path.join(FX, "textures"), PREFIX)
     actions = []
-    for name, (part, tint) in ACTIONS.items():
+    for name, (part, anim, look) in ACTIONS.items():
         clip = st["clips"][part]
-        per = [limb(clip[k], w, fps, np.array(tint)) for k, w in LIMBS.items()]
-        frames, idx, shift = [], [], 0
-        for _, nv, ix in per:
-            idx.append(ix + shift)
-            shift += nv
-        idx = np.concatenate(idx)
-        for f in range(len(per[0][0])):
-            parts = [p[0][f] for p in per]
-            frames.append(tuple(np.concatenate([q[i] for q in parts]) for i in range(4)))
-        write(os.path.join(FX, "fx_%s.bin" % name), fps, frames, idx)
-        actions.append({"name": name, "part": part, "file": "fx_%s.bin" % name, "frames": len(frames), "fps": fps,
-                        "duration": round(len(frames) / fps, 5), "loop": False, "max_lights": 0,
-                        "batches": [{"id": 1, "kind": 0, "chunk": 0, "max_verts": shift, "max_indices": len(idx), "max_elems": 0,
-                                     "uv1": False, "uv2": False, "layout": 0, "material": "MI_fx_" + MAT, "order": [3000, 0, 1]}]})
-        print("fx %s (%s): %d frames, %d verts" % (name, part, len(frames), shift))
-    json.dump({"fps": fps, "target": 6, "actions": actions}, open(os.path.join(FX, "fx_index.json"), "w"), indent=1)
-    json.dump({MAT: {"used_by": "fx", "shader": "ROE/Particles/UnlitMaster", "kind": "cloth", "alpha_clip": False, "transparent": True,
-                     "queue": 3000, "keywords": ["_COLORMODE_MULTIPLY", "_EMISSIONMODE_NONE"], "textures": {"_BaseMap": TEX}, "tiling": {},
-                     "colors": {"_BaseColor": [1, 1, 1, 1], "_Color": [1, 1, 1, 1], "_EmissionColor": [0, 0, 0, 1],
-                                "_OffsetOption": [1, 0, 0, 0], "_Emissive": [0, 0, 0, 1]},
-                     "floats": {"_Blend": 0, "_SrcBlend": 5, "_DstBlend": 1, "_Cull": 0, "_ZWrite": 0, "_Surface": 1,
-                                "_AlphaClip": 0, "_Cutoff": 0.5, "_ColorMode": 0}}},
-              open(os.path.join(FX, "fx_materials.json"), "w"), indent=1)
-    json.dump({TEX: {"wrap_u": "Clamp", "wrap_v": "Clamp", "srgb": False, "width": 512, "height": 128, "filter": "Bilinear"}},
-              open(os.path.join(FX, "fx_textures.json"), "w"), indent=1)
+        frames = len(clip["fist_l"]["tip"])
+        limbs = [T.Limb(clip[k]["base"], clip[k]["tip"], w, fps) for k, w in LIMBS.items()]
+        hits, sounds = events(anim, frames / fps)
+        if look.get("theme") == "crescent":
+            look = dict(look, trail_of={limbs[2]: 0.22, limbs[3]: 0.22})
+        theme = look.get("theme")
+
+        def extras(action, limbs, sim, look=look, sounds=sounds, theme=theme):
+            if theme == "lightning":
+                lightning(action, limbs, sim, look)
+            elif theme == "water":
+                water(action, limbs, sim, look, sounds)
+        action = T.Action(name, part, frames, fps)
+        T.bake(action, limbs, look, hits=hits, extras=extras)
+        actions.append(action.save(FX))
+        size = os.path.getsize(os.path.join(FX, "fx_%s.bin" % name)) / 1e6
+        print("fx %s (%s): %d frames, %d hits, batches %s, %.1f MB" % (name, part, frames, len(hits), sorted(action.batches), size))
+    T.write_index(FX, actions, fps, T.materials(tex, PREFIX), tex)
 
 
 if __name__ == "__main__":

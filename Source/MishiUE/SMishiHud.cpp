@@ -108,6 +108,14 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
+		// "da ji: kai / guan" - the hits' weight: the stop, the blow on the picture, the ghosts (key Y, 12-20)
+		Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
+				return C && !C->bHitFx ? MISHI_TEXT("打击：关") : MISHI_TEXT("打击：开"); }),
+			[this]() { if (AMishiCouple* C = Couple()) C->bHitFx = !C->bHitFx; },
+			[this]() { const AMishiCouple* C = Couple(); return C && C->bHitFx; }, 96.f)
+	];
+	Bar->AddSlot().Padding(3.f)
+	[
 		// "yu yin: ri / ying / guan"
 		Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
 				const int32 L = C ? C->VoiceLanguage : 0;

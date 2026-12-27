@@ -42,7 +42,19 @@ POSTURE_SUITS = {"a": {1: "智谕者", 2: "逐理者", 3: "福音者", 4: "圣�
                        11: "白耀圣铠", 18: "彪艳旗装", 19: "血月战鬼", 22: "大魔法师", 24: "皎绫丽装"},
                  "j": {1: "仙姿俪影", 2: "深渊攫取", 3: "灵恩满溢", 4: "高雅绽放", 6: "彼岸毒花", 11: "瑶华盛放", 18: "御血暗姬",
                        20: "夜之女王", 21: "怒涛海贼", 23: "赤血霸王"},
-                 "m": {1: "圣槌祈铃", 5: "寂静之冕", 8: "晓世之愈", 20: "净世羽裳"}}
+                 "m": {1: "圣槌祈铃", 5: "寂静之冕", 8: "晓世之愈", 20: "净世羽裳"},
+                 # (12-20, user "把卡蒂雅的摸金丽影的战斗和蜜室也加入进来": suit_Kart_10 = 摸金丽影, its room posture 19;
+                 # 12-27, user "卡蒂雅 的所有密室都做了，然后做 深月美咲 和 克拉拉 的": the rest of hers, Misa's and Keleira's -
+                 # _work/scratch/rooms_left.py over the game's texts)
+                 "b": {1: "鲜血女爵", 2: "幽夜女爵", 3: "荆棘之夜", 4: "白蔷礼装", 5: "白浪浮花", 6: "迅梦飞影", 7: "纯白恋曲",
+                       8: "圣弑神使", 9: "蜃影女神", 10: "胡牌女神", 11: "虚幻叛客", 12: "怪盗女仆", 19: "摸金丽影", 21: "千面杀神",
+                       25: "倩丽仙影"},
+                 "c": {1: "荷月", 2: "祈月", 3: "墨月", 4: "胧月", 5: "御月", 6: "新月", 7: "极月", 11: "鸣月", 18: "净月",
+                       20: "初雪无垢", 26: "圣盾骑士"},
+                 "k": {1: "灵诞灿星", 2: "纯洁盛开", 3: "赎罪之瞳", 4: "灵秀芳眸", 7: "苍白侠影", 20: "堕罪邪眼", 22: "骨血朱纹"}}
+# a posture whose number is another suit's: by its whole id (Luf's 魔化 suit - suit_Luf_FM_posture_1 = 丰收圣女, BattleSuitName
+# suit_Luf_5; not 爱之女神's posture 1)
+POSTURE_IDS = {"suit_Luf_FM_posture_1": "丰收圣女"}
 SHOTS = {
     # her showcase pose from the front, full length; then her face
     "showcase": [{"name": "_show", "phase": 1, "seconds": 3.0, "yaw": 15, "y": 0.5, "zoom": 1.05, "cmd": "r.ExposureOffset 0.3"},
@@ -52,7 +64,56 @@ SHOTS = {
     "eros": [{"name": "_wait", "phase": 0, "seconds": 4.0}, {"name": "menu_room", "seconds": 0.3, "hold": 0.5}],
 }
 # a room whose opening camera looks at his back (the game's own, for some of the others' postures - 12-20): from her front
-ROOM_VIEW = {"j_eros23_10": {"yaw": 180, "y": 0.5, "zoom": 0.9}, "m_eros05_10": {"yaw": 180, "y": 0.5, "zoom": 0.9}}
+FRONT = {"yaw": 180, "y": 0.5, "zoom": 0.9}
+WIDE = {"yaw": 50, "y": 0.65, "zoom": 1.9}
+SIDE = {"yaw": 90, "y": 0.5, "zoom": 0.9}
+ROOM_VIEW = {"j_eros23_10": FRONT, "m_eros05_10": FRONT,
+             "m_eros08_10": FRONT,                  # (12-27: 8 opens on her back, he holds her up, standing)
+             # (12-26, Lynn's other rooms: 4 6 20 open on his back or from above her head, 21 from his eyes up at the ceiling,
+             # 18 - her alone - from behind; 2 from the side: from her front he stands before her)
+             "j_eros04_10": FRONT, "j_eros06_10": FRONT, "j_eros18_10": FRONT, "j_eros20_10": FRONT, "j_eros21_10": FRONT,
+             "j_eros01_10": {"yaw": 90, "y": 0.5, "zoom": 0.9},
+             # (12-26, Luf's other rooms.  2 7 18 19 open close up - the game's own rig for them, 2 5 7 the very same numbers: a
+             # near view from straight above, zoom 0.1..0.6; 7's shows the blanket and a foot - from further off, where she is
+             # seen whole; 3 and 5 open far from above - nearer; 4 opens on his chest over her hair - from the side)
+             "g_eros02_10": WIDE, "g_eros07_10": {"yaw": 50, "y": 0.65, "zoom": 3.4}, "g_eros18_10": {"yaw": 50, "y": 0.65, "zoom": 2.3},
+             "g_eros19_10": WIDE, "g_eros03_10": {"yaw": 90, "y": 0.5, "zoom": 0.55}, "g_eros05_10": {"yaw": 90, "y": 0.5, "zoom": 0.8},
+             "g_eros04_10": {"yaw": 90, "y": 0.5, "zoom": 1.15},          # (0.9 cut his head off at the top, 12-27)
+             "g_eros22_10": {"yaw": 90, "y": 0.5, "zoom": 0.9},           # (22 opens on his back: he holds her up, standing)
+             # (12-27, Kart's other rooms: 2 8 open on his back, 9 from inside his head, 11 on their legs, 6 over his head -
+             # from the side; 7 and 10 open far off - the game's own view, nearer)
+             "b_eros02_10": SIDE, "b_eros08_10": SIDE, "b_eros09_10": SIDE, "b_eros11_10": SIDE,
+             "b_eros06_10": {"yaw": 90, "y": 0.5, "zoom": 1.5},          # (1.1 cut his head off)
+             "b_eros07_10": {"yaw": 0, "y": -1, "zoom": 0.55}, "b_eros10_10": {"yaw": 0, "y": -1, "zoom": 0.6},
+             # (Misa's: 1 opens behind the bed's head, 5 on her hair from behind - from the side; 2 and 6 open far off - nearer)
+             "c_eros01_10": SIDE, "c_eros05_10": {"yaw": 90, "y": 0.5, "zoom": 0.6},
+             "c_eros02_10": {"yaw": 0, "y": -1, "zoom": 0.75}, "c_eros06_10": {"yaw": 0, "y": -1, "zoom": 0.7},     # (0.5 cut heads off)
+             # (7 11 20 open from above on his back, she under him or before him - from the side)
+             "c_eros07_10": {"yaw": 90, "y": 0.5, "zoom": 0.7}, "c_eros11_10": {"yaw": 90, "y": 0.5, "zoom": 0.7},
+             "c_eros20_10": {"yaw": 90, "y": 0.5, "zoom": 0.7},
+             # (18, her alone on the cushion: opens at her feet, a foot before her face - from the side; this posture's rig
+             # stands far off, the general views show her small)
+             "c_eros18_10": {"yaw": 90, "y": 0.55, "zoom": 0.3},
+             # (Keleira's: 1 opens above her head, his legs beside - from her front; 3 inside the two of them, 20 from above on
+             # his back - from the side; 4 7 22 open far off - nearer)
+             "k_eros01_10": FRONT, "k_eros03_10": {"yaw": 90, "y": 0.5, "zoom": 0.5}, "k_eros20_10": {"yaw": 90, "y": 0.5, "zoom": 0.7},
+             "k_eros04_10": {"yaw": 90, "y": 0.5, "zoom": 0.8}, "k_eros07_10": {"yaw": 0, "y": -1, "zoom": 0.6},
+             # (22 keeps the game's own view: its camera aims above them, and nearer they left the picture.
+             #  Misa's 26 opens between their legs - from the side, near: this posture's views stand far off)
+             "c_eros26_10": {"yaw": 90, "y": 0.5, "zoom": 0.45}}
+
+
+# A character with rooms alone (no battle to take her card's face from - 12-27, Misa and Keleira): her face in one of her
+# rooms, the one named here (a posture where nothing covers it); without one her card shows her first room, upright.
+FACE_ROOM = {"c": "c_eros07_10",        # (Misa's posture 7: her face from the front, nobody else in the picture)
+             "k": "k_eros03_10"}        # (Keleira's posture 3: she is above him, her face alone before the ceiling)
+# (the check lists' own view of her face, two seconds into the first part - taken later and held, her head had moved out of
+# the middle and her eyes were shut)
+ROOM_FACE = {"name": "menu_face", "at": 2.0, "seconds": 1.0, "bone": "Bip001-Head", "offset_local": [6, -6, 0], "from": [0.25, -1, 0.5],
+             "distance": 52}
+# where her head is in that still - (x, y) of the picture - and how much of its height the card takes (measured on the two
+# stills with a grid over them, 12-27: both heads stand in the middle, a card of four fifths of the height has them larger)
+FACE_CROP = {"c": (0.52, 0.52, 0.8), "k": (0.52, 0.48, 0.8)}
 
 
 def slices():
@@ -78,7 +139,8 @@ def slices():
         # for every character, and the others' slices are named <letter>_eros<NN>_<room>, 12-20)
         posture = re.search(r"_posture_(\d+)$", str(s.get("posture") or ""))
         out.append({"slice": name, "kind": kind, "letter": cid[0] if re.match(r"^[a-m]\d", cid) else cid,
-                    "title": s.get("title") or name, "outfits": outfits, "posture": int(posture.group(1)) if posture else None})
+                    "title": s.get("title") or name, "outfits": outfits, "posture": int(posture.group(1)) if posture else None,
+                    "posture_id": str(s.get("posture") or "")})
     return out
 
 
@@ -98,10 +160,15 @@ def shoot(e, reshoot):
     """The slice's menu stills (out/stills/<slice>_menu/*.png), taken when missing."""
     d = os.path.join(ROOT, "out", "stills", e["slice"] + "_menu")
     want = ["menu_body", "menu_face"] if e["kind"] == "showcase" else ["menu_room"]
+    face_room = e["kind"] != "showcase" and FACE_ROOM.get(e["letter"]) == e["slice"]
+    if face_room:
+        want.append("menu_face")
     if not reshoot and all(os.path.isfile(os.path.join(d, w + ".png")) for w in want):
         return d
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         shots_list = json.loads(json.dumps(SHOTS[e["kind"]]))
+        if face_room:
+            shots_list.append(dict(ROOM_FACE))
         for sh in shots_list:
             if sh["name"] == "menu_face" and e["letter"] in FACE_FROM:
                 sh["from"] = FACE_FROM[e["letter"]]
@@ -116,10 +183,17 @@ def shoot(e, reshoot):
     return d
 
 
-def crop(path, aspect, size):
-    """The middle of a still at the given width / height, at the given size."""
+def crop(path, aspect, size, at=None):
+    """The middle of a still at the given width / height, at the given size; at = (x, y, part): the piece around that point of
+    the picture instead, part of its height tall (kept inside the picture)."""
     im = Image.open(path).convert("RGB")
     w, h = im.size
+    if at:
+        ch = int(round(h * at[2]))
+        cw = min(w, int(round(ch * aspect)))
+        x0 = min(max(int(round(at[0] * w - cw / 2)), 0), w - cw)
+        y0 = min(max(int(round(at[1] * h - ch / 2)), 0), h - ch)
+        return im.crop((x0, y0, x0 + cw, y0 + ch)).resize(size, Image.LANCZOS)
     if w / h > aspect:
         cw = int(round(h * aspect))
         box = ((w - cw) // 2, 0, (w - cw) // 2 + cw, h)
@@ -178,17 +252,21 @@ def main():
         else:
             m = re.search(r"eros(\d+)_\d+$", e["slice"])
             item["posture"] = e.get("posture") or (int(m.group(1)) if m else 0)
-            item["suit"] = POSTURE_SUITS.get(e["letter"], {}).get(item["posture"], "")
+            item["suit"] = POSTURE_IDS.get(e.get("posture_id")) or POSTURE_SUITS.get(e["letter"], {}).get(item["posture"], "")
             room = os.path.join(d, "menu_room.png")
             if os.path.isfile(room):
                 item["image"] = add_image(e["slice"] + "_room", crop(room, 16 / 9, (640, 360)))
                 # (and upright, as a suit's card shows it: the middle of the room's opening view - the couple)
                 item["tall"] = add_image(e["slice"] + "_roomtall", crop(room, 3 / 4, (600, 800)))
+            # (her card's face, when she has no battle: FACE_ROOM)
+            face = os.path.join(d, "menu_face.png")
+            if c["image"] < 0 and FACE_ROOM.get(e["letter"]) == e["slice"] and os.path.isfile(face):
+                c["image"] = add_image(e["slice"] + "_face", crop(face, 3 / 4, (600, 800), FACE_CROP.get(e["letter"])))
             c["rooms"].append(item)
     for c in chars.values():
-        # a character with rooms only: the first room's picture on her card
+        # a character with rooms only and no face taken: the first room's picture on her card (upright, as the card is)
         if c["image"] < 0:
-            c["image"] = next((x.get("image", -1) for x in c["battles"] + c["rooms"] if x.get("image", -1) >= 0), -1)
+            c["image"] = next((x.get("tall", x.get("image", -1)) for x in c["battles"] + c["rooms"] if x.get("image", -1) >= 0), -1)
         c["rooms"].sort(key=lambda r: r.get("posture", 0))
         c["suits"] = suits_of(c)
     menu = {"title": TITLE, "characters": list(chars.values()), "images": images}

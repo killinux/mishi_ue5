@@ -1,34 +1,48 @@
-"""Mishi UE5: Fiona's sword trails, baked into the effect player's own file (Import/fiona_s01/fx/: fx_<action>.bin, fx_index.json,
-fx_materials.json, fx_textures.json) - user 12-06: "加上特效和语音".
+"""Mishi UE5: Fiona's sword - trails, sparks, hits and a look per skill - baked for the effect player (Import/fiona_s01/fx/:
+fx_<action>.bin, fx_index.json, fx_materials.json, fx_textures.json).  User 12-06 "加上特效和语音" (the first trails: her game's
+gradient and wind pictures on one ribbon); 12-20 "现在想要多一些拖尾的效果" -> "全做": Tools/trail_fx.py's layers, as Tifa's.
 
     python Tools/fiona_fx.py            (after Blender's Tools/fiona_swings.py has written Import/fiona_s01/fiona_swings.json)
 
 Her game's effects are Niagara systems: neither UE Viewer nor our player can take them.  What she swings is known, though:
-fiona_swings.json has her blade's base and tip every frame of each clip.  Each frame of the bake is a ribbon over the last
-TRAIL seconds of the blade's sweep (Catmull-Rom between the frames: a fast cut moves the tip a metre in one), bright where
-the blade moves fast and fading with age, drawn with her game's own trail gradient (T_Gra_02_e: the edge line at the tip,
-fading to the hilt) through ROE's UnlitMaster particle shader, additive (the one shader that takes its blend from the material: _DstBlend One).
-Positions: Blender armature space (cm, her front -Y) -> Unity's home frame (m: x right, y up, z ahead) = (-x, z, -y) / 100.
+fiona_swings.json has her blade's hilt and tip every frame of each clip (Blender armature space, cm, her front -Y -> the home
+frame: (-x, z, -y) / 100).  The blade (72.8 cm) is the limb: its glow and the bent air over the whole sweep, its white-hot core
+along the outer fifth only (the edge's path), and her game's own wind wisps (T_AuraLine_04) on the sweep as a fourth layer.
+Her hits: the swings' peaks of 12 m/s and more (the swing sounds of Tools/make_fiona_slice.py too; 50 m/s and more: strong).
+Per skill:
+  skill 1   ice blue
+  skill 2   flame - one great cut (62 m/s): its sweep leaves the blade and flies on ahead, widening (a sword wave)
+  skill 3   storm violet, lightning along the blade while it is fast
+  react 1   silver, fewer sparks
+The speeds below are the blade's middle's (half the tip's in a cut about the hilt): 2.5 m/s dark, 10 full.
 """
 import json
 import os
 import shutil
-import struct
+import sys
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import trail_fx as T  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DST = os.path.join(ROOT, "Import", "fiona_s01")
 FX = os.path.join(DST, "fx")
 TEX_DIR = r"D:\vindictus_exports\fiona_fx\VindictusRoot\VFX\Tex"
-# two layers on one ribbon, both additive: the edge gradient, and the wind's wisps along it (her game's own trail textures)
-LAYERS = [("fiona_trail", r"Gra\T_Gra_02_e.png", "fiona_trail_gra.png", 1.0),
-          ("fiona_trail_wind", r"Trail\T_AuraLine_04.png", "fiona_trail_wind.png", 0.8)]
-ACTIONS = {"skill1": "skill_01", "skill2": "skill_02", "skill3": "skill_03", "react1": "react_01"}
-TRAIL = 0.22            # seconds of sweep a frame shows
-SUB = 4                 # samples between two frames
-TINT = np.array([0.80, 0.92, 1.0])
-SPEED_LO, SPEED_HI = 3.0, 12.0     # m/s (blade tip against her pelvis... here the tip itself): dark below, full above
+WIND = (r"Trail\T_AuraLine_04.png", "fiona_fx_wind.png")
+WIND_TINT = (0.80, 0.92, 1.0)
+PREFIX = "fiona_fx"
+HIT_SPEED, STRONG_SPEED = 12.0, 50.0                 # m/s of the tip (fiona_swings.json's "swings")
+ICE, FLAME, STORM, SILVER = (0.55, 0.82, 1.0), (1.0, 0.55, 0.22), (0.66, 0.52, 1.0), (0.85, 0.92, 1.0)
+BASE = {"trail": 0.16, "lo": 2.5, "hi": 10.0, "width": {"core": 1.0, "glow": 1.0, "haze": 1.15}, "sparks": 4, "light": 3.0, "prefix": PREFIX}
+ACTIONS = {
+    "skill1": ("skill_01", dict(BASE, colour=ICE, core=(9, 11, 14), glow=tuple(np.array(ICE) * 5), theme=None)),
+    "skill2": ("skill_02", dict(BASE, colour=FLAME, core=(16, 11, 6), glow=tuple(np.array(FLAME) * 6), sparks=7, theme="wave")),
+    "skill3": ("skill_03", dict(BASE, colour=STORM, core=(11, 10, 16), glow=tuple(np.array(STORM) * 5), theme="storm")),
+    "react1": ("react_01", dict(BASE, colour=SILVER, core=(8, 9, 10), glow=tuple(np.array(SILVER) * 3.5), sparks=2, theme=None)),
+}
+GHOST = {part: look["colour"] for part, look in ACTIONS.values()}       # (her ghosts' colours: Tools/make_fiona_slice.py)
 
 
 def to_unity(p):
@@ -36,99 +50,102 @@ def to_unity(p):
     return np.stack([-p[..., 0], p[..., 2], -p[..., 1]], axis=-1) / 100.0
 
 
-def catmull(P, sub):
-    """Points every 1/sub of a frame through P (n, 3)."""
-    n = len(P)
-    out = []
-    for i in range(n - 1):
-        p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, n - 1)]
-        for k in range(sub):
-            t = k / sub
-            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
-    out.append(P[-1])
-    return np.array(out)
+def hits(clip):
+    """[(time, strong)] of a clip of fiona_swings.json."""
+    return [(s["time"], s["speed"] >= STRONG_SPEED) for s in clip.get("swings", []) if s["speed"] >= HIT_SPEED]
 
 
-def bake(clip, fps):
-    tip, base = to_unity(clip["tip"]), to_unity(clip["base"])
-    tip_s, base_s = catmull(tip, SUB), catmull(base, SUB)
-    speed = np.r_[0, np.linalg.norm(np.diff(tip_s, axis=0), axis=1) * fps * SUB]
-    k = np.ones(SUB * 3) / (SUB * 3)
-    speed = np.convolve(speed, k, mode="same")
-    n_samples = int(round(TRAIL * fps * SUB)) + 1
-    nv = n_samples * 2
-    idx = []
-    for i in range(n_samples - 1):
-        a, b, c, d = 2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3
-        idx += [a, b, c, b, d, c]
-    idx = np.array(idx, dtype=np.int32)
-    frames = []
-    for f in range(len(tip)):
-        end = f * SUB
-        js = np.clip(np.arange(end, end - n_samples, -1), 0, None)          # newest first
-        age = np.arange(n_samples) / (n_samples - 1)
-        bright = np.clip((speed[js] - SPEED_LO) / (SPEED_HI - SPEED_LO), 0, 1) * (1 - age) ** 1.5
-        pos = np.empty((nv, 3)); pos[0::2] = base_s[js]; pos[1::2] = tip_s[js]
-        side = tip_s[js] - base_s[js]
-        along = np.gradient(tip_s[js], axis=0)
-        nrm = np.cross(side, along); nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
-        nor = np.repeat(nrm, 2, axis=0)
-        uv = np.zeros((nv, 4)); uv[0::2, 0] = age; uv[1::2, 0] = age; uv[0::2, 1] = 0.02; uv[1::2, 1] = 0.98
-        col = np.zeros((nv, 4), dtype=np.uint8)
-        rgb = (np.clip(np.outer(bright, TINT), 0, 1) * 255).astype(np.uint8)
-        col[0::2, :3] = rgb; col[1::2, :3] = rgb
-        a = (np.clip(bright, 0, 1) * 255).astype(np.uint8)
-        col[0::2, 3] = a; col[1::2, 3] = a
-        frames.append((pos, nor, uv, col))
-    return frames, nv, idx
+def wind_material(tex):
+    """Her game's look of before: the picture's own colour x the vertex colour, added (no emission)."""
+    return {"used_by": "fx", "shader": "ROE/Particles/UnlitMaster", "kind": "cloth", "alpha_clip": False, "transparent": True, "queue": 3000,
+            "keywords": ["_COLORMODE_MULTIPLY", "_EMISSIONMODE_NONE"], "textures": {"_BaseMap": tex}, "tiling": {},
+            "colors": {"_BaseColor": [1, 1, 1, 1], "_Color": [1, 1, 1, 1], "_EmissionColor": [0, 0, 0, 1], "_OffsetOption": [1, 0, 0, 0],
+                       "_Emissive": [0, 0, 0, 1]},
+            "floats": {"_Blend": 0, "_SrcBlend": 5, "_DstBlend": 1, "_Cull": 0, "_ZWrite": 0, "_Surface": 1, "_AlphaClip": 0, "_Cutoff": 0.5,
+                       "_ColorMode": 0}}
 
 
-def write(path, fps, frames, idx):
-    body = bytearray()
-    offsets = []
-    head = 24
-    for pos, nor, uv, col in frames:
-        offsets.append(head + len(body))
-        body += struct.pack("<ii", len(LAYERS), 0)                         # records, lights
-        for b, (_, _, _, gain) in enumerate(LAYERS):
-            c = col.copy(); c[:, :3] = (c[:, :3] * gain).astype(np.uint8)
-            body += struct.pack("<iiii", b + 1, len(pos), len(idx), 0)     # batch id, verts, indices, elements
-            body += pos.astype("<f4").tobytes() + nor.astype("<f4").tobytes() + uv.astype("<f4").tobytes()
-            body += c.tobytes() + idx.astype("<i4").tobytes()
-    table = head + len(body)
-    with open(path, "wb") as f:
-        f.write(b"MFX1" + struct.pack("<ii", fps, len(frames)) + b"\0\0\0\0" + struct.pack("<q", table))
-        f.write(body)
-        f.write(np.array(offsets, dtype="<i8").tobytes())
+def brightness(look):
+    return lambda s: np.clip((s - look["lo"]) / (look["hi"] - look["lo"]), 0, 1)
+
+
+def wind(action, blade, look):
+    bright = brightness(look)
+    for f in range(len(action.frames)):
+        action.add(f, "wind", 0, PREFIX + "_wind", T.ribbon(blade, f, look["trail"] * 1.3, 1.0, bright, np.array(WIND_TINT) * 0.8, np.zeros(3),
+                                                            alpha=0.8))
+
+
+def wave(action, blade, look, times):
+    """The great cut's sweep leaves the blade and flies on ahead (+z: her front), widening, rising a little, breaking up."""
+    fps = action.fps
+    for t0 in times:
+        f0 = min(int(round(t0 * fps)) + 2, blade.frames - 1)
+        pos, nor, u0, u1, u2, col, idx = T.ribbon(blade, f0, 0.2, 1.0, np.ones_like, np.asarray(look["colour"]), np.asarray(look["glow"]) * 1.3)
+        c = pos.mean(axis=0)
+        n = 26
+        for k in range(1, n):
+            t = k / (n - 1)
+            a = (1 - t) ** 1.3
+            p = c + (pos - c) * (1 + 0.9 * t) + np.array([0.0, 0.3 * t, 14.0 * k / fps])
+            w1 = u1.copy(); w1[:, 2] = np.clip(u0[:, 0] * 0.6 + t * 0.7, 0, 1)        # (dissolving as it flies)
+            c8 = col.copy(); c8[:, :3] = (c8[:, :3] * a).astype(np.uint8); c8[:, 3] = (c8[:, 3] * a).astype(np.uint8)
+            action.add(f0 + k, "wave", 0, PREFIX + "_glow", (p, nor, u0, w1, u2 * a, c8, idx))
+            action.add(f0 + k, "wavecore", 0, PREFIX + "_core", (p, nor, u0, u1, u2 * a * 0.5, c8, idx))
+
+
+def storm(action, blade, look):
+    """Arcs along the outer blade while it is fast: short jagged lines, new every frame."""
+    rng = np.random.default_rng(11)
+    bright = brightness(look)
+    for f in range(len(action.frames)):
+        k = min(f * T.SUB, len(blade.speed) - 1)
+        b = float(bright(blade.speed[k]))
+        if b < 0.45:
+            continue
+        heads, tails, alpha = [], [], []
+        for _ in range(3):
+            p = blade.a[k] + (blade.b[k] - blade.a[k]) * rng.uniform(0.35, 1.0)
+            d = rng.normal(0, 1, 3); d /= np.linalg.norm(d)
+            for _ in range(5):
+                q = p + (d + rng.normal(0, 0.7, 3)) * 0.05
+                heads.append(q); tails.append(p); alpha.append(b)
+                p = q
+        action.add(f, "arcs", 2, PREFIX + "_spark", T.streaks(np.array(heads), np.array(tails), np.full(len(heads), 0.0035), (0.85, 0.8, 1.0),
+                                                             np.array([9, 8, 14]), np.array(alpha)))
 
 
 def main():
     sw = json.load(open(os.path.join(DST, "fiona_swings.json")))
     os.makedirs(os.path.join(FX, "textures"), exist_ok=True)
-    for _, src, tex, _ in LAYERS:
-        shutil.copy2(os.path.join(TEX_DIR, src), os.path.join(FX, "textures", tex))
+    tex = T.textures(os.path.join(FX, "textures"), PREFIX)
+    shutil.copy2(os.path.join(TEX_DIR, WIND[0]), os.path.join(FX, "textures", WIND[1]))
+    tex["wind"] = WIND[1]
+    mats = T.materials(tex, PREFIX)
+    mats[PREFIX + "_wind"] = wind_material(WIND[1])
     actions = []
-    for name, part in ACTIONS.items():
+    for name, (part, look) in ACTIONS.items():
         clip = sw["clips"][part]
         fps = clip["fps"]
-        frames, nv, idx = bake(clip, fps)
-        write(os.path.join(FX, "fx_%s.bin" % name), fps, frames, idx)
-        actions.append({"name": name, "part": part, "file": "fx_%s.bin" % name, "frames": len(frames), "fps": fps,
-                        "duration": round(len(frames) / fps, 5), "loop": False, "max_lights": 0,
-                        "batches": [{"id": b + 1, "kind": 0, "chunk": 0, "max_verts": nv, "max_indices": len(idx), "max_elems": 0,
-                                     "uv1": False, "uv2": False, "layout": 0, "material": "MI_fx_" + mat, "order": [3000, 0, b + 1]}
-                                    for b, (mat, _, _, _) in enumerate(LAYERS)]})
-        print("fx %s (%s): %d frames, %d verts" % (name, part, len(frames), nv))
-    json.dump({"fps": 60, "target": 6, "actions": actions}, open(os.path.join(FX, "fx_index.json"), "w"), indent=1)
-    json.dump({mat: {"used_by": "fx", "shader": "ROE/Particles/UnlitMaster", "kind": "cloth", "alpha_clip": False, "transparent": True,
-                     "queue": 3000, "keywords": ["_COLORMODE_MULTIPLY", "_EMISSIONMODE_NONE"], "textures": {"_BaseMap": tex}, "tiling": {},
-                     "colors": {"_BaseColor": [1, 1, 1, 1], "_Color": [1, 1, 1, 1], "_EmissionColor": [0, 0, 0, 1],
-                                "_OffsetOption": [1, 0, 0, 0], "_Emissive": [0, 0, 0, 1]},
-                     "floats": {"_Blend": 0, "_SrcBlend": 5, "_DstBlend": 1, "_Cull": 0, "_ZWrite": 0, "_Surface": 1,
-                                "_AlphaClip": 0, "_Cutoff": 0.5, "_ColorMode": 0}} for mat, _, tex, _ in LAYERS},
-              open(os.path.join(FX, "fx_materials.json"), "w"), indent=1)
-    json.dump({tex: {"wrap_u": "Clamp", "wrap_v": "Clamp", "srgb": False, "width": 1024, "height": 1024, "filter": "Bilinear"} for _, _, tex, _ in LAYERS},
-              open(os.path.join(FX, "fx_textures.json"), "w"), indent=1)
+        base, tip = to_unity(clip["base"]), to_unity(clip["tip"])
+        blade = T.Limb(base, tip, 1.0, fps)
+        edge = T.Limb(base + (tip - base) * 0.8, tip + (tip - base) * 0.04, 1.0, fps)
+        times = [t for t, _ in hits(clip)]
+        look = dict(look, core_limbs=[edge])
+        theme = look.get("theme")
+
+        def extras(action, limbs, sim, look=look, theme=theme, blade=blade, clip=clip):
+            wind(action, blade, look)
+            if theme == "wave":
+                wave(action, blade, look, [t for t, strong in hits(clip) if strong])
+            elif theme == "storm":
+                storm(action, blade, look)
+        action = T.Action(name, part, len(tip), fps)
+        T.bake(action, [blade], look, hits=times, extras=extras)
+        actions.append(action.save(FX))
+        size = os.path.getsize(os.path.join(FX, "fx_%s.bin" % name)) / 1e6
+        print("fx %s (%s): %d frames, %d hits, batches %s, %.1f MB" % (name, part, len(tip), len(times), sorted(action.batches), size))
+    T.write_index(FX, actions, 60, mats, tex)
 
 
 if __name__ == "__main__":

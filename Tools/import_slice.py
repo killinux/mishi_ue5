@@ -409,6 +409,16 @@ def step_body(who, fbx_name, clips):
     folder = "%s/%s" % (DST, who.capitalize())
     stem = os.path.splitext(fbx_name)[0]
     fbx = os.path.join(SRC, fbx_name)
+    # (12-27) two meshes of the file binding one bone at different places - a hair bound with the head elsewhere than the body
+    # has it: Unreal takes ONE bind pose for the bone and the other mesh's skin on it goes the distance off (Keleira's face
+    # drawn out a metre, Luf's posture 7 and Misa's posture 18 the same - passed as fine from small pictures).  Said aloud.
+    try:
+        clash = mishi_fbx.bind_conflict(fbx)
+    except Exception:
+        clash = None
+    if clash and clash[0] > 0.5:
+        warn("%s: %s and %s bind %s %.1f cm apart - Unreal keeps one place for it, the other mesh's skin goes that far off: "
+             "export the slice again (MishiUeExport.Rebind)" % (who, clash[2], clash[3], clash[1], clash[0]))
     mesh = unreal.load_asset(asset_path(folder, stem)) if exists(folder, stem) else None
     if FORCE or mesh is None or mesh.get_editor_property("skeleton") is None:
         # (a mesh whose skeleton asset was never saved comes back without one: import again)
@@ -558,6 +568,15 @@ MALE_BODY_SLOT = "MaleBody"          # the Unity project's stand-in for the game
 MALE_EYES_SLOT = "MaleEyes"
 MALE_IRIS = "pc_g_nk_eye_iris_rgbx_Albedo"
 MALE_LIMBUS = (0.20, 0.13, 0.10, 1.0)          # the ring round his iris (hers is the blue-grey that goes with a grey-blue iris)
+# A toy she carries - a room's cushion, in her body's file and moved by her clips (the Unity export's Carry: Lynn's postures 1
+# and 18, 12-26).  The game draws its toys as it draws him, flat in the one red-brown, so the toy's slot on HER mesh has his
+# stand-in's name: with his skin on it the cushion showed his body atlas, and a room without him had no material for it at all.
+# Here it is a cushion of the room's own cloth where the room has one (the study's dark red, as its bed's cushions), one repeat
+# TOY_TILE_CM wide; that red-brown, lit, where it has none.
+TOY_MATERIAL = "MishiToy"
+TOY_TILE_CM = 20.0
+TOY_PLAIN = {"source": "unity", "shader": "Universal Render Pipeline/Lit", "textures": {}, "tiling": {}, "floats": {"_Smoothness": 0.2},
+             "colors": {"_BaseColor": [0.25, 0.11, 0.09, 1.0]}, "keywords": [], "transparent": False, "alpha_clip": False}
 
 
 def step_materials(slice_data, room_materials, her, him):
@@ -568,11 +587,15 @@ def step_materials(slice_data, room_materials, her, him):
     game = game_materials(slice_data)
     # what a unit of each material's UV covers on its body, in centimetres: a tiled detail map is sized by it
     uv_cm = {}
+    toy_uv_cm = None                  # (her toy's, under his stand-in's name in her file: his own body's replaces it below)
     for body in ("female.fbx", "male.fbx"):
         path = os.path.join(SRC, body)
         if os.path.isfile(path):
             try:
-                uv_cm.update(mishi_fbx.uv_scale(path))
+                scale = mishi_fbx.uv_scale(path)
+                if body == "female.fbx":
+                    toy_uv_cm = scale.get(MALE_BODY_SLOT)
+                uv_cm.update(scale)
             except Exception as e:
                 warn("uv scale of %s: %s" % (body, e))
     if MALE_BODY_SLOT in uv_cm:
@@ -585,6 +608,14 @@ def step_materials(slice_data, room_materials, her, him):
         defs[name] = {"source": "unity", "who": m.get("used_by", "room"), "shader": m.get("shader", ""), "textures": tex,
                       "tiling": m.get("tiling", {}), "floats": m.get("floats", {}), "colors": m.get("colors", {}),
                       "keywords": m.get("keywords", []), "transparent": m.get("transparent", False), "alpha_clip": m.get("alpha_clip", False)}
+    if her is not None and MALE_BODY_SLOT in slot_names(her):
+        cloth = next((n for n in sorted(defs) if "fabric" in n.lower() and defs[n]["textures"].get("_BaseMap")), None)
+        toy = json.loads(json.dumps(defs[cloth] if cloth else TOY_PLAIN))
+        toy["who"] = "female"
+        if cloth and toy_uv_cm:
+            toy["tiling"] = dict(toy.get("tiling") or {}, _BaseMap=[toy_uv_cm / TOY_TILE_CM, toy_uv_cm / TOY_TILE_CM, 0, 0])
+        defs[TOY_MATERIAL] = toy
+        log("her toy (her slot %s): %s" % (MALE_BODY_SLOT, "the room's %s" % cloth if cloth else "no cloth in the room - plain"))
     used = set()
     for mesh in (her, him):
         if mesh is not None:
@@ -714,12 +745,14 @@ def male_style_material(instances, style):
     return instances.get("pc_a00_nk_body") or instances.get("pc_a00_UnlitSilhouette")
 
 
-def assign_skeletal(mesh, instances, male_style="skin"):
+def assign_skeletal(mesh, instances, male_style="skin", hers=False):
     mats = []
     missing = []
     for m in mesh.get_editor_property("materials"):          # (each element comes out as a copy: collect the changed copies)
         slot = skeletal_slot(m)
-        if slot == MALE_BODY_SLOT:
+        if slot == MALE_BODY_SLOT and hers:
+            mi = instances.get(TOY_MATERIAL)                 # (a toy she carries, not his body: TOY_MATERIAL)
+        elif slot == MALE_BODY_SLOT:
             mi = male_style_material(instances, male_style)
         elif slot == MALE_EYES_SLOT:
             mi = instances.get("pc_a00_UnlitSilhouette") if male_style == "silhouette" else instances.get(slot)
@@ -745,6 +778,11 @@ def assign_static(mesh, instances):
         mesh.modify()
     for i, slot in enumerate(slot_names(mesh)):
         mi = instances.get(slot)
+        if mi is None:
+            # a second material of the same name (a still prop's own Common_Gold05_eros_m03 beside the room's - 12-27, Kart's
+            # posture 12, the pole): the FBX names its slot <name>_1, materials.json has the one name
+            m = re.match(r"^(.+)_\d+$", slot)
+            mi = instances.get(m.group(1)) if m else None
         if mi is None:
             missing.append(slot)
             continue
@@ -789,7 +827,7 @@ def main():
     if "materials" in STEPS or "textures" in STEPS or "level" in STEPS:
         instances, masters = step_materials(slice_data, materials, her, him)
         if her is not None:
-            assign_skeletal(her, instances)
+            assign_skeletal(her, instances, hers=True)
         if him is not None:
             assign_skeletal(him, instances)
         room_missing = set()

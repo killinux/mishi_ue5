@@ -6,6 +6,7 @@
 #include "MishiUE.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/HitResult.h"
@@ -99,6 +100,13 @@ void AMishiCameraPawn::Setup(AMishiCouple* InCouple)
 			}
 			if (bSkillCamera && (bWas || Seconds > 0.f))
 				CutView();                                  // into it and out of it by a cut
+		});
+	if (!PulseHandle.IsValid())
+		PulseHandle = InCouple->OnPulse.AddWeakLambda(this, [this](float Strength, float Seconds)
+		{
+			PulseStrength = FMath::Max(Strength, PulseClock < PulseSeconds ? PulseStrength * (1.f - PulseClock / PulseSeconds) : 0.f);
+			PulseSeconds = Seconds;
+			PulseClock = 0.f;
 		});
 	if (!ShakeHandle.IsValid())
 		ShakeHandle = InCouple->OnShake.AddWeakLambda(this, [this](float Amplitude, float Seconds, float Frequency)
@@ -564,6 +572,7 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 		ShakeClock += DeltaSeconds;
 	}
 	SetActorLocationAndRotation(Shaken, Look);
+	UpdatePulse(DeltaSeconds);
 	UpdateSeeThrough(DeltaSeconds, Pos);
 	LastDistance = float((Target - Pos).Size());
 	// the camera's right and up back in anchor space, for panning in the screen plane
@@ -590,6 +599,38 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 		}
 	if (DeltaSeconds > 0.f)
 		bCut = false;
+}
+
+void AMishiCameraPawn::UpdatePulse(float DeltaSeconds)
+{
+	FPostProcessSettings& PP = Camera->PostProcessSettings;
+	float K = 0.f;
+	if (PulseClock < PulseSeconds)
+	{
+		// (the world's clock may stand nearly still for the same hit - a hit stop: the blow still dies away in its own time)
+		const float Left = 1.f - PulseClock / PulseSeconds;
+		K = PulseStrength * Left * Left;
+		PulseClock += FMath::Max(DeltaSeconds, 1.f / 120.f);
+	}
+	// colour fringes out to the edges, only while a blow lasts (the scene's own setting otherwise)
+	PP.bOverride_SceneFringeIntensity = K > 0.001f;
+	PP.SceneFringeIntensity = 4.f * K;
+	if (!PulseMid)
+	{
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Mishi/Materials/Hit/M_Mishi_HitPulse.M_Mishi_HitPulse")))
+		{
+			PulseMid = UMaterialInstanceDynamic::Create(M, this);
+			PP.WeightedBlendables.Array.Add(FWeightedBlendable(0.f, PulseMid));
+		}
+		else
+			return;
+	}
+	// (always in, at strength 0 between blows: the pass is made and ready from the first frame - 12-20, switched in only at a
+	// hit, its first use showed the engine's stand-in while it was being made, a frame of stone round the picture)
+	PulseMid->SetScalarParameterValue(TEXT("Strength"), K);
+	for (FWeightedBlendable& B : PP.WeightedBlendables.Array)
+		if (B.Object == PulseMid)
+			B.Weight = 1.f;
 }
 
 void AMishiCameraPawn::Tick(float DeltaSeconds)

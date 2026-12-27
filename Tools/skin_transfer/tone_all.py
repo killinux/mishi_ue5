@@ -43,12 +43,22 @@ FACE_TARGET = (69.5, 11.5, 15.0)
 MALE_TARGET = (62.0, 10.5, 16.0)         # a man's: darker and a little redder than her (the paper's Chinese 58.5 / 9.8 / 15.4 over both sexes)
 KEEP = 0.5                               # of a character's own difference from Ines's skin
 NUDE = {"a": "pc_a01_nk_body", "g": "pc_g01_nk_body", "j": "pc_j_nk_body", "m": "pc_m_nk_body",
-        "h": "pc_h09_hd_skin"}           # (12-19 Fen 芬妮克丝: only her battle suit h09 in the port - its skin stands for her nude body)
+        "h": "pc_h09_hd_skin",           # (12-19 Fen 芬妮克丝: only her battle suit h09 in the port - its skin stands for her nude body)
+        "b": "pc_b01_nk_body",           # (12-26 Kart 卡蒂雅: her room's body, posture 19 - b_eros19_10)
+        "c": "pc_c01_nk_body",           # (12-27 Misa 深月美咲 and Keleira 克拉拉: their rooms' bodies)
+        "k": "pc_k_nk_body"}
 # how much of her own (lower) redness a character's BODY keeps: Fen's body keeps her lightness and her yellow but not her game
 # skin's paler red - the redness of real skin is the same in every group measured (Xiao 2017), and at a* 7 her body read
 # sallow (user 12-19: "宠溺女神的皮肤再真实一点").  Her FACE keeps her own shift: with it gone too the face took the photo
 # face's flush over her pale, painted design and read blushing (user 12-19: "宠溺女神的脸v0.3的皮肤为什么有点红").
-REDNESS_OWN = {"h": 0.0}
+# Misa 深月美咲 (12-27): her game skin is Fen's (a* 15.9 against 15.7) - half of the difference kept would put her body at
+# a* 7.1, where Fen's read sallow; as Fen's, none of it (her face keeps hers: a* 9.1, Fen's 9.0).
+# (Keleira 克拉拉's body picture is Lynn's but for a mark or two - mean difference 0.12 of 255 - and so are her numbers.)
+REDNESS_OWN = {"h": 0.0, "b": 0.0, "c": 0.0}
+# Kart 卡蒂雅 (12-26): an ivory skin in the game - a* 7.8 where the others have 16-21, 12.8 under Ines's.  Half of that kept
+# would put her body at a* 3.1 and her face at 5.1: grey, no living skin.  Her body: as Fen's, none of it.  Her face keeps
+# 0.4 of it - a* 8.9, where Fen's face (9.0) is, the palest face the user has seen and found right.
+FACE_REDNESS_OWN = {"b": 0.4}
 SKIP = re.compile(r"^(fiona_|pc_common_tooth)")
 FITS = {"eros15_07": "fit_nude.npz", "a08_s01": "fit_a08.npz", "a06_s01": "fit_a06.npz", "wardrobe_g_nude": "fit_g_nude.npz"}
 MALE = {"material": "pc_a00_nk_body", "corr": "corr_male_MaleBody_8192.npz", "uv_cm": 180.8, "also": ["pc_a00_nk_dick"]}
@@ -79,9 +89,11 @@ def worn():
     for d in sorted(glob.glob(os.path.join(ROOT, "Import", "*"))):
         sl = os.path.basename(d)
         rep = os.path.join(d, "ue_import_report.json")
-        if sl.startswith("_") or not os.path.isfile(rep) or not os.path.isfile(os.path.join(d, "female.fbx")):
+        if sl.startswith("_") or not os.path.isfile(os.path.join(d, "female.fbx")):
             continue
-        r = json.load(open(rep, encoding="utf-8"))
+        # (12-27: a slice exported and not imported yet counts too - its materials.json says what her body wears - so that a
+        # new character's maps are there when her first room is imported, not one import later)
+        r = json.load(open(rep, encoding="utf-8")) if os.path.isfile(rep) else {}
         names = set(r.get("steps", {}).get("female", {}).get("materials", []) or [])
         # (a main slice's last import may not have had the bodies' step: its materials.json says what her body wears)
         mj = os.path.join(d, "materials.json")
@@ -152,9 +164,13 @@ def main():
     for c, k in REDNESS_OWN.items():
         if c in body_shift:
             body_shift[c][1] *= k
+    face_shift = {c: s.copy() for c, s in shift.items()}
+    for c, k in FACE_REDNESS_OWN.items():
+        if c in face_shift:
+            face_shift[c][1] *= k
     for c in sorted(shift):
-        print("  character %s: game skin L* %.1f a* %.1f b* %.1f -> target shift %+.1f %+.1f %+.1f (body a* %+.1f)" % (
-            c, *ref[c], *shift[c], body_shift[c][1]))
+        print("  character %s: game skin L* %.1f a* %.1f b* %.1f -> target shift %+.1f %+.1f %+.1f (body a* %+.1f, face a* %+.1f)" % (
+            c, *ref[c], *shift[c], body_shift[c][1], face_shift[c][1]))
 
     fitted = {}
     t_all = time.time()
@@ -174,7 +190,7 @@ def main():
         if uv and uv > 1000.0:
             uv /= 100.0                      # (a wardrobe outfit's FBX: a hundred times too large - fit.py reads it at 1/100)
         tgt = tuple(float(x) for x in np.round(np.array(BODY_TARGET) + body_shift[char], 1))
-        ftg = tuple(float(x) for x in np.round(np.array(FACE_TARGET) + shift[char], 1))
+        ftg = tuple(float(x) for x in np.round(np.array(FACE_TARGET) + face_shift[char], 1))
         print("%-26s char %s, body %s (%s), uv %.1f cm, %s, target %s / face %s" % (n, char, sl, os.path.basename(alb or "NO PICTURE"),
               uv or 0, "base " + ",".join("%.3f" % x for x in skins[n]["base"]), tgt, ftg), flush=True)
         if a.dry or not alb or not uv:

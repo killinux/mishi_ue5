@@ -188,7 +188,11 @@ bool FMishiSlice::Parse(const FString& Json, FString& OutError)
 				FMishiCue& C = List.AddDefaulted_GetRef();
 				const FString K = Str(O, TEXT("kind"));
 				C.Kind = K == TEXT("sfx") ? 0 : K == TEXT("voice") ? 1 : K == TEXT("shake") ? 2 : K == TEXT("move") ? 4 : K == TEXT("camera") ? 5
-					: K == TEXT("fx") ? 6 : 3;
+					: K == TEXT("fx") ? 6 : K == TEXT("hitstop") ? 7 : K == TEXT("pulse") ? 8 : K == TEXT("afterimage") ? 9
+					: K == TEXT("burst") ? 10 : 3;
+				if (const FArr* Col = Arr(O, TEXT("colour")))
+					if (Col->Num() >= 3)
+						C.Colour = FLinearColor(float((*Col)[0]->AsNumber()), float((*Col)[1]->AsNumber()), float((*Col)[2]->AsNumber()));
 				C.Action = Str(O, TEXT("action"));
 				C.Move = Str(O, TEXT("move"));
 				C.Radius = Num(O, TEXT("radius"), 1.f);

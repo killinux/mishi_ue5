@@ -49,13 +49,20 @@ struct FMishiCue
 {
 	float Time = 0.f;
 	// 0 a sound, 1 a voice line, 2 a camera shake, 3 anything else (hits), 4 the unit moves (the dash to the one it attacks,
-	// the way back), 5 the game's own camera for a while, 6 the skill's baked effects start (Action: which bake)
+	// the way back), 5 the game's own camera for a while, 6 the skill's baked effects start (Action: which bake),
+	// 7 "hitstop": time stands nearly still for Duration seconds of real time (Amplitude: the speed it goes at meanwhile),
+	// 8 "pulse": the picture takes a blow - colour fringes, a blur out from the middle, a flash at its edges (Amplitude, Duration),
+	// 9 "afterimage": ghosts of her body left behind every Frequency seconds for Duration seconds, each fading in Radius seconds,
+	//   in Colour (12-20, user "现在想要多一些拖尾的效果" -> "全做"),
+	// 10 "burst": live sparks (a Niagara system, flying, bouncing off the floor) out of Pos - the hit's place in the unit's space
+	//   (Unity: metres, x right, y up, z ahead) - in Colour, Amplitude x as bright
 	int32 Kind = 3;
 	FString File, Jp, En, Action;
 	FString Move;                         // kind 4: "attack" (to Radius metres in front of the target) or "return"
 	float Volume = 1.f, Duration = 0.5f, Amplitude = 0.5f, Frequency = 0.f, Radius = 1.f, Fov = 40.f;
 	FVector Pos = FVector::ZeroVector;    // kind 5: where the camera stands, in the unit's space (Unity)
 	FQuat Rot = FQuat::Identity;
+	FLinearColor Colour = FLinearColor(1.f, 0.8f, 0.5f);
 };
 
 struct FMishiVoice { FString Part, Jp, En; };
