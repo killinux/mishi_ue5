@@ -1,0 +1,67 @@
+"""Menu metadata regressions. No Unreal installation or game assets needed."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check_menu
+import make_menu as menu
+
+
+def room(letter, number, pid="", scene=None):
+    prefix = letter + ("fm" if "_FM_" in pid else "")
+    return {"slice": "%s_eros%02d_10" % (prefix, scene or number), "letter": letter, "kind": "eros",
+            "posture": number, "posture_id": pid, "outfits": 0}
+
+
+class MenuTests(unittest.TestCase):
+    def test_all_room_buttons(self):
+        # The three extra number ones must coexist with each family's regular number one.
+        fm = {"e": "suit_Miri_FM_posture_1", "f": "suit_Rana_FM_posture_1", "g": "suit_Luf_FM_posture_1"}
+        counts = [14, 15, 11, 11, 12, 14, 13, 10, 5, 10, 7, 1, 4]
+        self.assertEqual(set(menu.POSTURE_SUITS), set(menu.ORDER))
+        for letter, count in zip("abcdefghijklm", counts):
+            rooms = [menu.menu_item(room(letter, n)) for n in menu.POSTURE_SUITS[letter]]
+            if letter in fm:
+                rooms.append(menu.menu_item(room(letter, 1, fm[letter])))
+            cards = menu.suits_of({"rooms": rooms, "battles": []})
+            self.assertEqual(len({r["suit"] for r in rooms if r["suit"]}), count, letter)
+            self.assertEqual([s["room"] for s in cards], rooms)
+
+    def test_number_comes_from_posture(self):
+        self.assertEqual(menu.menu_item(room("j", 2, "suit_Lynn_posture_2", scene=1))["suit"], "深渊攫取")
+        self.assertEqual(menu.menu_item(room("e", 1, "suit_Miri_FM_posture_1"))["suit"], "魔王撒旦")
+        self.assertEqual(menu.menu_item(room("f", 1, "suit_Rana_FM_posture_1"))["suit"], "魔王巴尔")
+        self.assertFalse(menu.menu_item(room("d", 1, "suit_Erin_FM_posture_1"))["suit"])
+
+    def test_battle_and_two_rooms_for_a_suit(self):
+        battle = menu.menu_item({"kind": "showcase", "title": "芬妮克丝 · 宠溺女神（h09）", "slice": "h09_s01"})
+        first = menu.menu_item(room("h", 8))
+        second = dict(first, slice="h_eros08_07", map="/Game/Mishi/Maps/h_eros08_07")
+        cards = menu.suits_of({"battles": [battle], "rooms": [first, second]})
+        self.assertEqual(len(cards), 2)
+        self.assertEqual(cards[0]["battle"], battle)
+        self.assertEqual(cards[0]["room"], first)
+        self.assertEqual(cards[1]["room"], second)
+
+    def test_check_finds_a_missing_button_and_picture(self):
+        entry = room("h", 8)
+        item = dict(menu.menu_item(entry), image=0, tall=0)
+        char = {"name": menu.NAMES["h"], "rooms": [item], "battles": [], "image": 0, "outfits": 0}
+        char["suits"] = menu.suits_of(char)
+        data = {"characters": [char], "images": ["test"]}
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            pic = folder / "test.png"
+            pic.touch()
+            self.assertEqual(check_menu.check(data, [entry], folder), [])
+            char["suits"].clear()
+            pic.unlink()
+            errors = check_menu.check(data, [entry], folder)
+            self.assertTrue(any("buttons" in e for e in errors))
+            self.assertTrue(any("picture" in e for e in errors))
+
+
+if __name__ == "__main__":
+    unittest.main()

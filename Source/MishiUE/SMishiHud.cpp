@@ -6,8 +6,10 @@
 #include "MishiSky.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -53,6 +55,60 @@ TSharedRef<SWidget> SMishiHud::Button(TAttribute<FText> Label, TFunction<void()>
 				.Text(Label)
 			]
 		];
+}
+
+bool SMishiHud::ToggleOutfits()
+{
+	if (CloseOutfits())
+		return false;
+	const AMishiCouple* C = Couple();
+	if (!OutfitButton.IsValid() || !C || !C->IsReady() || C->NumOutfits() < 2)
+		return false;
+	OutfitButton->SetIsOpen(true, false);
+	return OutfitButton->IsOpen();
+}
+
+bool SMishiHud::CloseOutfits()
+{
+	if (!OutfitButton.IsValid() || !OutfitButton->IsOpen())
+		return false;
+	OutfitButton->SetIsOpen(false);
+	return true;
+}
+
+TSharedRef<SWidget> SMishiHud::OutfitList()
+{
+	// The actor is not ready when the HUD is constructed. Build the list on open and scroll to what she wears.
+	AMishiCouple* C = Couple();
+	if (!C || !C->IsReady())
+		return SNullWidget::NullWidget;
+	TSharedRef<SScrollBox> List = SNew(SScrollBox).ConsumeMouseWheel(EConsumeMouseWheel::Always);
+	const TWeakObjectPtr<AMishiCouple> Actor(C);
+	const TWeakPtr<SComboButton> Popup(OutfitButton);
+	for (int32 I = 0; I < C->NumOutfits(); ++I)
+	{
+		TSharedRef<SWidget> Row = Button(FText::FromString(C->OutfitLabel(I)),
+			[Actor, Popup, I]()
+			{
+				if (AMishiCouple* Current = Actor.Get())
+					if (Current->GetOutfit() != I)
+						Current->SetOutfit(I);
+				if (TSharedPtr<SComboButton> Anchor = Popup.Pin())
+					Anchor->SetIsOpen(false);
+			},
+			[Actor, I]() { return Actor.IsValid() && Actor->GetOutfit() == I; }, 210.f);
+		List->AddSlot().Padding(2.f)[Row];
+		if (C->GetOutfit() == I)
+			List->ScrollDescendantIntoView(Row, false, EDescendantScrollDestination::Center);
+	}
+	return SNew(SBox).MaxDesiredHeight(340.f)
+	[
+		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor(FLinearColor(0.04f, 0.04f, 0.05f, 0.98f)).Padding(4.f)
+		[
+			List
+		]
+	];
 }
 
 void SMishiHud::Construct(const FArguments& InArgs)
@@ -208,12 +264,23 @@ void SMishiHud::Construct(const FArguments& InArgs)
 		{ const AMishiCouple* C = Couple(); return C && C->IsReady() && C->NumOutfits() > 1 ? EVisibility::Visible : EVisibility::Collapsed; });
 	Bar->AddSlot().Padding(3.f)
 	[
-		SNew(SBox).Visibility(HasOutfits)
+		SNew(SBox).Visibility(HasOutfits).MinDesiredWidth(150.f).HeightOverride(34.f)
 		[
-			Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
-					return FText::FromString(FString(TEXT("\u670D\u88C5\uFF1A")) + (C ? C->OutfitLabel(C->GetOutfit()) : FString())); }),
-				[this]() { if (AMishiCouple* C = Couple()) C->SetOutfit((C->GetOutfit() + 1) % FMath::Max(C->NumOutfits(), 1)); },
-				[this]() { const AMishiCouple* C = Couple(); return C && C->GetOutfit() > 0; }, 150.f)
+			SAssignNew(OutfitButton, SComboButton)
+			.IsFocusable(false)
+			.Method(EPopupMethod::UseCurrentWindow)
+			.MenuPlacement(MenuPlacement_AboveAnchor)
+			.OnGetMenuContent(this, &SMishiHud::OutfitList)
+			.HAlign(HAlign_Center)
+			.ForegroundColor(FLinearColor::White)
+			.ButtonColorAndOpacity_Lambda([this]()
+				{ const AMishiCouple* C = Couple(); return FSlateColor(C && C->GetOutfit() > 0 ? ColorOn : ColorOff); })
+			.ButtonContent()
+			[
+				SNew(STextBlock).Font(Font(13)).ColorAndOpacity(FLinearColor::White)
+				.Text_Lambda([this]() { const AMishiCouple* C = Couple();
+					return FText::FromString(FString(TEXT("\u670D\u88C5\uFF1A")) + (C ? C->OutfitLabel(C->GetOutfit()) : FString())); })
+			]
 		]
 	];
 	Bar->AddSlot().Padding(3.f)
@@ -363,6 +430,18 @@ void SMishiHud::Construct(const FArguments& InArgs)
 			Button(MISHI_TEXT("光线重建"),
 				[this]() { if (Owner.IsValid()) Owner->SetRayReconstruction(!Owner->GetRayReconstruction()); },
 				[this]() { return Owner.IsValid() && Owner->GetRayReconstruction(); }, 100.f)
+		]
+	];
+	// Room lights only. This setting belongs to the current camera, like the field of view.
+	Bar->AddSlot().Padding(3.f)
+	[
+		SNew(SBox).Visibility(TAttribute<EVisibility>::CreateLambda([this]()
+			{ const AMishiCameraPawn* P = Cam(); return P && P->CanSetRoomMegaLights() ? EVisibility::Visible : EVisibility::Collapsed; }))
+		[
+			Button(TAttribute<FText>::CreateLambda([this]()
+				{ const AMishiCameraPawn* P = Cam(); return P && P->RoomMegaLightsOn() ? MISHI_TEXT("MegaLights：开") : MISHI_TEXT("MegaLights：关"); }),
+				[this]() { if (AMishiCameraPawn* P = Cam()) P->SetRoomMegaLights(!P->RoomMegaLightsOn()); },
+				[this]() { const AMishiCameraPawn* P = Cam(); return P && P->RoomMegaLightsOn(); }, 138.f)
 		]
 	];
 	// camera presets: "quan jing", "zheng mian", "ce mian", "fu shi", "te xie", "fu wei"

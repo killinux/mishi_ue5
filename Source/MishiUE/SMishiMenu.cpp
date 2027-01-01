@@ -281,7 +281,20 @@ TSharedRef<SWidget> SMishiMenu::ListPage()
 		}
 	}
 	W = FMath::Max(W, 120.f);
+	Cols = FMath::Min(Cols, FMath::FloorToInt(1800.f / (120.f + Frame)));
 	const float H = W * 4.f / 3.f;
+	// With 15 characters a picture is 141 px wide. Long names and three counts must not widen their row.
+	auto Caption = [W](const FText& Label, const FSlateFontInfo& Typeface, FLinearColor Color)
+	{
+		return SNew(SBox).WidthOverride(W)
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			.HAlign(HAlign_Center)
+			[
+				SNew(STextBlock).Font(Typeface).ColorAndOpacity(Color).Text(Label)
+			]
+		];
+	};
 	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
 	TSharedPtr<SHorizontalBox> Row;
 	for (int32 I = 0; I < Chars.Num(); ++I)
@@ -318,11 +331,11 @@ TSharedRef<SWidget> SMishiMenu::ListPage()
 				]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 14.f, 0.f, 0.f))
 				[
-					SNew(STextBlock).Font(Font(28, true)).ColorAndOpacity(Ink).Text(FText::FromString(C.Name))
+					Caption(FText::FromString(C.Name), Font(28, true), Ink)
 				]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 4.f, 0.f, 8.f))
 				[
-					SNew(STextBlock).Font(Font(15)).ColorAndOpacity(Dim).Text(Count)
+					Caption(Count, Font(15), Dim)
 				]
 			]
 		];

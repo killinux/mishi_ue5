@@ -623,6 +623,9 @@ def step_materials(slice_data, room_materials, her, him):
     for slot in used:
         if slot in game:
             defs[slot] = game[slot]
+        elif slot.endswith("__UVMap") and slot[:-7] in game and slot not in defs:
+            # Some Blender slots name the UV set as well. Reuse the original material instance.
+            defs[slot[:-7]] = game[slot[:-7]]
         elif "-skin" in slot and slot.replace("-skin", "_skin") in game:
             defs[slot] = game[slot.replace("-skin", "_skin")]     # (a "_skin<N>" name kept from Unreal's FBX import: wardrobe_export.py)
     # the man: the game's flat silhouette, and his own skin for those who would rather see him
@@ -758,6 +761,8 @@ def assign_skeletal(mesh, instances, male_style="skin", hers=False):
             mi = instances.get("pc_a00_UnlitSilhouette") if male_style == "silhouette" else instances.get(slot)
         else:
             mi = instances.get(slot)
+            if mi is None and slot.endswith("__UVMap"):
+                mi = instances.get(slot[:-7])
         if mi is None:
             missing.append(slot)
         else:

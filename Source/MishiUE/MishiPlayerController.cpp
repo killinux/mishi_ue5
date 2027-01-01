@@ -149,6 +149,23 @@ AMishiCameraPawn* AMishiPlayerController::GetCam() const
 	return Cast<AMishiCameraPawn>(GetPawn());
 }
 
+void AMishiPlayerController::MishiRoomMegaLights(int32 On)
+{
+	AMishiCameraPawn* P = GetCam();
+	if (P && P->CanSetRoomMegaLights())
+		P->SetRoomMegaLights(On != 0);
+	else
+		UE_LOG(LogMishi, Log, TEXT("room MegaLights: no active room, unchanged"));
+}
+
+void AMishiPlayerController::MishiWardrobe()
+{
+	if (!bHudShown || !Hud.IsValid())
+		return;
+	const bool bOpen = Hud->ToggleOutfits();
+	UE_LOG(LogMishi, Log, TEXT("wardrobe: %s (%d outfits)"), bOpen ? TEXT("open") : TEXT("closed"), Couple.IsValid() ? Couple->NumOutfits() : 0);
+}
+
 void AMishiPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
@@ -779,8 +796,11 @@ void AMishiPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 		Couple->OnSound.Remove(SoundHandle);
 	SoundHandle.Reset();
 	if (Hud.IsValid())
+	{
+		Hud->CloseOutfits();
 		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
 			Viewport->RemoveViewportWidgetContent(Hud.ToSharedRef());
+	}
 	Hud.Reset();
 	Super::EndPlay(Reason);
 }
@@ -789,7 +809,11 @@ void AMishiPlayerController::ToggleHud()
 {
 	bHudShown = !bHudShown;
 	if (Hud.IsValid())
+	{
+		if (!bHudShown)
+			Hud->CloseOutfits();
 		Hud->SetVisibility(bHudShown ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+	}
 }
 
 void AMishiPlayerController::SetSceneHidden(bool bHide)
@@ -1203,6 +1227,7 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 		if (WasInputKeyJustPressed(EKeys::G)) C->bSweat = !C->bSweat;                                      // with sweat / a dry skin
 		if (WasInputKeyJustPressed(EKeys::N)) C->SkinVersion = (C->SkinVersion + 3) % 4;        // 3 -> 2 -> 1 -> 0 -> 3
 		if (WasInputKeyJustPressed(EKeys::J)) C->HairVersion = (C->HairVersion + 2) % 3;        // the hair: 2 -> 1 -> 0 -> 2
+		if (WasInputKeyJustPressed(EKeys::I)) MishiWardrobe();
 		if (WasInputKeyJustPressed(EKeys::C) && C->NumOutfits() > 1) C->SetOutfit((C->GetOutfit() + 1) % C->NumOutfits());   // the next outfit
 		if (WasInputKeyJustPressed(EKeys::U)) C->ToggleClothes();                                           // clothes off / on
 	}
@@ -1212,5 +1237,6 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::T)) SetSky(GetSky() + 1);                // the sky: the scene's own -> dawn -> noon -> dusk -> night
 	if (WasInputKeyJustPressed(EKeys::P)) TakePhoto();                         // a path-traced photo -> Pictures/Mishi
 	// back to the menu, where the build has one (the packaged game: Tools/package.ps1)
-	if (WasInputKeyJustPressed(EKeys::Escape)) AMishiMenuController::OpenMenu(this);
+	if (WasInputKeyJustPressed(EKeys::Escape) && !(Hud.IsValid() && Hud->CloseOutfits()))
+		AMishiMenuController::OpenMenu(this);
 }

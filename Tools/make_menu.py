@@ -51,10 +51,20 @@ POSTURE_SUITS = {"a": {1: "智谕者", 2: "逐理者", 3: "福音者", 4: "圣�
                        25: "倩丽仙影"},
                  "c": {1: "荷月", 2: "祈月", 3: "墨月", 4: "胧月", 5: "御月", 6: "新月", 7: "极月", 11: "鸣月", 18: "净月",
                        20: "初雪无垢", 26: "圣盾骑士"},
+                 "d": {1: "巫之秘", 2: "蝶之幻", 3: "夏之诱", 4: "光之耀", 5: "霜之华", 6: "兔之舞", 8: "深海歌姬",
+                       9: "自摸天后", 10: "灵籁祭司", 19: "龙之吟", 22: "天音女神"},
+                 "e": {1: "腥红魅狐", 2: "惑心迷魅", 3: "圣夜女王", 4: "丰饶巫祭", 5: "边陲灾星", 6: "玉面天狐",
+                       13: "光耀舞姬", 16: "绝命侍奉", 17: "镜华女神", 21: "纯白誓言", 22: "翠浪风华"},
+                 "f": {1: "诱情之礼", 2: "贞洁律者", 3: "仲夏幻梦", 4: "恶魔甜心", 5: "幽魅魔使", 6: "永焰朱鸟",
+                       7: "黑翼★诺雅", 8: "御灵神探", 9: "傲骨飞将", 14: "洁白俪影", 18: "铁械战兔", 19: "异尸鬼妃", 20: "冰酿精选"},
+                 "h": {1: "仙境奇想", 2: "梦魇舞者", 3: "红帽精灵", 4: "烂漫精灵", 5: "风雅御藏", 6: "魅影无形",
+                       7: "嬉春", 8: "宠溺女神", 18: "苍穹浩瀚", 25: "魔法♥萝莎"},
+                 "i": {2: "混沌罪火", 3: "幻沫泡影", 6: "荆棘圣女", 12: "猛虎啸铁", 19: "不朽幽魂"},
+                 "l": {1: "极乐甜心"},
                  "k": {1: "灵诞灿星", 2: "纯洁盛开", 3: "赎罪之瞳", 4: "灵秀芳眸", 7: "苍白侠影", 20: "堕罪邪眼", 22: "骨血朱纹"}}
 # a posture whose number is another suit's: by its whole id (Luf's 魔化 suit - suit_Luf_FM_posture_1 = 丰收圣女, BattleSuitName
 # suit_Luf_5; not 爱之女神's posture 1)
-POSTURE_IDS = {"suit_Luf_FM_posture_1": "丰收圣女"}
+POSTURE_IDS = {"suit_Luf_FM_posture_1": "丰收圣女", "suit_Miri_FM_posture_1": "魔王撒旦", "suit_Rana_FM_posture_1": "魔王巴尔"}
 SHOTS = {
     # her showcase pose from the front, full length; then her face
     "showcase": [{"name": "_show", "phase": 1, "seconds": 3.0, "yaw": 15, "y": 0.5, "zoom": 1.05, "cmd": "r.ExposureOffset 0.3"},
@@ -156,6 +166,21 @@ def label(e):
     return "姿势 %d · %s" % (e.get("posture") or int(m.group(1)), room)       # "zi shi N · room"
 
 
+def menu_item(e):
+    """The entry before pictures. Scene numbers and posture IDs can differ, even for the same character."""
+    item = {"label": label(e), "map": "/Game/Mishi/Maps/" + e["slice"], "slice": e["slice"]}
+    if e["kind"] != "showcase":
+        m = re.search(r"eros(\d+)_\d+$", e["slice"])
+        number = e.get("posture") or (int(m.group(1)) if m else 0)
+        pid = e.get("posture_id") or ""
+        item["posture"] = number
+        if "_FM_" in pid:
+            item["suit"] = POSTURE_IDS.get(pid, "")
+        else:
+            item["suit"] = POSTURE_SUITS.get(e["letter"], {}).get(number, "")
+    return item
+
+
 def shoot(e, reshoot):
     """The slice's menu stills (out/stills/<slice>_menu/*.png), taken when missing."""
     d = os.path.join(ROOT, "out", "stills", e["slice"] + "_menu")
@@ -215,7 +240,8 @@ def suits_of(c):
     for r in c["rooms"]:
         name = r.get("suit") or r["label"]
         s = by.get(name)
-        if s is None:
+        # A card has only one room button. A second room with the same label needs its own card.
+        if s is None or "room" in s:
             s = {"name": name, "image": r.get("tall", -1)}
             out.append(s)
             by[name] = s
@@ -241,7 +267,7 @@ def main():
         d = shoot(e, reshoot)
         c = chars.setdefault(e["letter"], {"name": NAMES.get(e["letter"], e["letter"]), "image": -1, "outfits": 0, "battles": [], "rooms": []})
         c["outfits"] = max(c["outfits"], e["outfits"])          # (the card says how many she can be put in)
-        item = {"label": label(e), "map": "/Game/Mishi/Maps/" + e["slice"], "slice": e["slice"]}
+        item = menu_item(e)
         if e["kind"] == "showcase":
             body, face = os.path.join(d, "menu_body.png"), os.path.join(d, "menu_face.png")
             if os.path.isfile(body):
@@ -250,9 +276,6 @@ def main():
                 c["image"] = add_image(e["slice"] + "_face", crop(face, 3 / 4, (600, 800)))
             c["battles"].append(item)
         else:
-            m = re.search(r"eros(\d+)_\d+$", e["slice"])
-            item["posture"] = e.get("posture") or (int(m.group(1)) if m else 0)
-            item["suit"] = POSTURE_IDS.get(e.get("posture_id")) or POSTURE_SUITS.get(e["letter"], {}).get(item["posture"], "")
             room = os.path.join(d, "menu_room.png")
             if os.path.isfile(room):
                 item["image"] = add_image(e["slice"] + "_room", crop(room, 16 / 9, (640, 360)))

@@ -36,6 +36,12 @@ public:
 
 	AMishiCouple* GetCouple() const { return Couple.Get(); }
 	AMishiCameraPawn* GetCam() const;
+	/** Console: MishiRoomMegaLights 1 / 0 for the current room. */
+	UFUNCTION(Exec)
+	void MishiRoomMegaLights(int32 On = 1);
+	/** Toggle the outfit list (key I). */
+	UFUNCTION(Exec)
+	void MishiWardrobe();
 	void ToggleHud();
 	/** "Only the people" (user 11-29: "加一个隐藏场景只看人的按钮"; key O): the stage or room is hidden - its meshes and its
 	    haze - and a studio backdrop stands behind them, a grey that gets lighter upwards and looks the same in every scene's

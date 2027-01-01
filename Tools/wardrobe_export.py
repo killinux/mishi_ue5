@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 import bpy
 
@@ -48,13 +49,12 @@ def own_material(name, m):
             continue
         fname = "%s_%s.png" % (name.replace("@", "_").replace(" ", "_"), slot.strip("_").lower())
         img = n.image.copy()
-        img.filepath_raw = os.path.join(tex_dir, fname)
         img.file_format = "PNG"
-        try:
+        # The old PNG may be hard-linked to another slice or the archive. Replace its directory entry.
+        with tempfile.TemporaryDirectory(dir=tex_dir) as tmp:
+            img.filepath_raw = os.path.join(tmp, fname)
             img.save()
-        except Exception as e:
-            print("WARDROBE map failed", name, slot, e)
-            continue
+            os.replace(img.filepath_raw, os.path.join(tex_dir, fname))
         d["textures"][slot] = fname
     if "_BaseMap" not in d["textures"]:
         if m.blend_method != "BLEND":
@@ -64,10 +64,10 @@ def own_material(name, m):
         d["keywords"] = []
         d["colors"]["_BaseColor"] = [0.04, 0.04, 0.05, 0.3]
         d["floats"].update({"_EnableMGA": 0, "_EnableNormalMap": 0, "_Metallic": 0, "_Smoothness": 0.9})
-    if "_BumpMap" not in d["textures"]:
+    if "_BumpMap" not in d["textures"] and "_NORMALMAP" in d["keywords"]:
         d["keywords"].remove("_NORMALMAP")
         d["floats"]["_EnableNormalMap"] = 0
-    if "_MetallicGlossMap" not in d["textures"]:
+    if "_MetallicGlossMap" not in d["textures"] and "PINKCORE_MGA" in d["keywords"]:
         d["keywords"].remove("PINKCORE_MGA")
         d["floats"].update({"_EnableMGA": 0, "_Metallic": 0, "_Smoothness": 0.4})
     if "_EmissionMap" in d["textures"]:

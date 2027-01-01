@@ -6,7 +6,10 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 
 **只提交代码。** `Import/`（游戏导出物）、`Content/`（导入后的资产）、`out/`、`Saved/` 都不进 git，仅供个人使用。
 
-当前做完的切片：
+截至 2027-01-01，本机 Windows 版有 10 个角色、73 个密室和 11 场战斗。
+可用 `python Tools/check_menu.py` 核对当前菜单。剩余工作见 [待办 E 节](docs/todo.md#e-还没做的密室12-27-盘点)。
+
+下面列出部分切片和启动方式。
 
 - **Ines（伊娜丝）eros15 × 房间 07**（`eros15_07`）—— 蜜室的一个场景（15 号姿势 = 噬界者的"亲密3"）。
 - **伊娜丝 eros06 × 房间 10**（`eros06_10`）—— 蜜室的第二个场景：6 号姿势（时御者的，床上后入），10 号房间是四周书架、地球仪、
@@ -932,6 +935,13 @@ python Tools\ue_remote.py Tools\import_slice.py a08_s01 materials   # 导成 <�
 - 测试钩子：`-MishiAt=6:MishiSky+3;12:MishiPhoto+128 -MishiPhotoQuit`（第几秒执行哪条控制台命令，"+" 代替空格；照片存完退出）。
   机位表运行时不能拍照（两套定格会互相打架）。
 
+## 密室灯光
+
+在密室里点击 **MegaLights** 可随时切换。默认沿用工程设置（关），按钮只影响当前密室。
+想让这次运行中进入的每个密室都默认打开，可运行 `.\out\package\Windows\MishiUE.exe -MishiRoomMegaLights`。
+控制台命令 `MishiRoomMegaLights 1` 和 `MishiRoomMegaLights 0` 只改变当前密室相机，战斗和菜单沿用原设置。
+实际光照效果取决于显卡和引擎配置。之前的性能对比见 `docs/todo.md` 的 D8。
+
 ## 画质选项：TSR / DLSS（可选插件）
 
 装了 NVIDIA 的 DLSS 插件、显卡也支持时，**启动就是 DLSS**（用户 11-22："打开默认就是dlss"）—— DLAA 档：原生分辨率，只用它做抗锯齿，
@@ -1268,11 +1278,23 @@ powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
 - slice.json `"outfits": [{"label", "mesh", "nude"}]`：mesh 空 = 切片自己的身体；`nude` 那一套就是"隐藏衣服"换上的。
   `Tools/inase_outfits.py` 给 `a06_s01`、`a08_s01` 写上：审音者（a06）、嫉妒女神（a08）、无（`eros04_10` 的裸身 `pc_a01_nk`）。
   **重跑 make_showcase.py 后要再跑一次它**，然后 `import_slice.py <切片> level`（关卡里的 SliceJson 才更新）。
-- 面板："服装：X" 轮换（C 键）；"衣服：显示 / 隐藏"（U 键），再按一次回到之前穿的那套。拍图文件可以写 `"outfit": N`。
+- 有多套服装时，点击 **服装** 或按 **I** 打开列表，按名称点选，当前服装高亮。按 **C** 仍可轮换，**U** 切换显示。
+  列表打开时按 **Esc** 先收起列表。拍图文件可以写 `"outfit": N`。
 - 已知：武器是战斗服网格的一部分（a06 的琴），换成别的服装后武器就没了；别的服装里本切片没有的骨骼（比如别人的裙摆）
   只摆在绑定姿势，不会摆动；表情的 morph 不跟过去。
 
-## 衣柜：四位女主的全部服装
+## 衣柜
+
+工具支持原有的 a、g、j、m 和新增的 b、c、k。新增三位的服装尚未导入。以下命令只检查文件，均不会启动 Blender 或 UE。
+
+```powershell
+python Tools/make_wardrobe.py export --dry-run --families b c k
+python Tools/make_wardrobe.py lists --dry-run --families b c k
+powershell -File Tools/wardrobe_import.ps1 -Only "b c k" -DryRun
+```
+
+换装清单只引用 UE 已有网格，保留专用的换装列表。导入工具按角色查找需要重建的关卡，
+中断后会再次处理清单比关卡新的项目。每导入 15 套服装重启一次编辑器以释放显存。
 
 12-06 用户："把互动场景里伊娜丝的其他衣服也加上"、"其他角色的都加上"。菜单里有的四位（伊娜丝 a、露妃 g、琳恩 j、天乃宫妃 m）
 每套服装都做成一个"衣柜切片" `Import/wardrobe_<id>`（kind `wardrobe`：只有身体，没有动作和关卡），她所有场景（战斗展示、密室）的
@@ -1283,7 +1305,7 @@ powershell -File Tools\ue.ps1 shots -Slice fiona_s01 -Tag look
 cd E:\code\othercode\ripper_tpose; py -3 scripts\riseoferos\hq_material_data.py j02 --out E:\game_export\RiseOfEros\_meta\_hq_materials --all
 # 1. Blender 导出：<game_export>/<Name>/blend/pc_<id>_hd/*.blend -> Import\wardrobe_<id>\female.fbx（+ materials.json / textures）
 py -3 Tools\make_wardrobe.py export [--force] [id ...]
-# 2. UE 导入（一次编辑器会话；-Force 重导网格），再写各场景的 outfits 列表并重做它们的关卡
+# 2. UE 分批导入（-Force 重导网格），再写各场景的 outfits 列表并重做相关关卡
 powershell -File Tools\wardrobe_import.ps1 [-Only "a02 g05"] [-Force] [-NoLevels]
 ```
 
@@ -1371,10 +1393,9 @@ powershell -File Tools\wardrobe_import.ps1 [-Only "a02 g05"] [-Force] [-NoLevels
 状态：5 个角色、10 个场景、70 套身体；最后提交 b94ddb1；exe 在 `out\package\Windows\MishiUE.exe`（约 9.2 GB）。
 
 **已知没修的**
-- 琳恩"偶像"（`wardrobe_j01_idol`）头发槽 `pc_j_nk_hair__UVMap` 没有材质（Blender 名字带 `__UVMap` 后缀，导出时没去掉），头发是默认灰。
+- 琳恩"偶像"（`wardrobe_j01_idol`）头发槽 `pc_j_nk_hair__UVMap` 缺材质。导入器已支持去掉 `__UVMap` 后缀回查，旧资源待重新导入验证。
 - 换上别的服装后没有那套的武器和技能特效（武器是原场景身体网格的一部分）；别的服装的裙摆 / 飘带 / 头发骨只跟父骨骼，不摆动；表情 morph 不跟。
 - 扭转骨只跟肢体整体转，不做扭转分配：手腕、大腿转得很大时那一段有轻微扭曲。
-- 一次编辑器会话导入几十套 4K 贴图会把显存顶到 11 GB，出过一次 D3D12 设备丢失；`Tools\wardrobe_import.ps1` 应改成每 15 套左右重启一次编辑器。
 
 **没验证的**（代码改了、日志筛过，但没有按检查表逐关节拍图对比，也没在 exe 里点过）
 - 65 套衣柜服装里只看过十来套的图；`a namesake only` 筛掉的 87 根骨骼对应的十几套（白耀圣铠、血月战鬼、私房天使、灵恩满溢、瑶华盛放、彼岸毒花、净世羽裳、医生 / 女仆 / 泳装 ...）只抽看了 3 套。
@@ -1383,9 +1404,7 @@ powershell -File Tools\wardrobe_import.ps1 [-Only "a02 g05"] [-Force] [-NoLevels
 - 密室场景里换衣服只拍过圣誓者、探秘者两张。
 
 **可以接着做的**
-- 服装选择面板：现在只能 C 键一套套轮（露妃 23 套），做一个带名字 / 缩略图、可直接点选的列表。
-- 其余 8 个角色（卡蒂雅 b、深月美咲 c、艾琳 d、蜜莉安 e、奥莉拉娜 f、芬妮克丝 h、瑟菈 i、克拉拉 k）：模型都在 `E:\game_export\RiseOfEros`，
-  约 77 套编号战斗服加时装；`Tools\make_wardrobe.py` 的 `HEROINES` / `NAMES` / `SUITS` 加上即可，但她们还没有任何场景（要先做一个展示切片）。
+- 服装列表已有名称和直接点选，缩略图待做。新增角色的衣柜进度见 `docs/todo.md` 的 E2。
 - 换衣服时把武器单独留下（把武器从身体网格里拆成独立部件）。
 - 菲欧娜其他服装（PCF_001 ~ 012、067 的 blend 都在）和其余技能特效（风刃、盾击火花、冲击波）。
 - 安装包 9.2 GB：衣柜服装的 4K 贴图可以降到 2K。
@@ -1560,6 +1579,15 @@ powershell -File Tools\package.ps1 -SkipMenu -NoCook # 只把特效数据重新�
 ```
 
 结果是 `out\package\Windows\MishiUE.exe`（双击启动）。包里是游戏的角色和场景：**只在这台电脑上用，不要上传、不要发给别人**。
+
+**不渲染的回归检查**可在项目根目录运行。第一条核对本地菜单、图片文件和每张卡的关卡入口。
+第二条另用 Development 包逐一加载主菜单和场景，检查服装列表开合、数量及密室灯光开关。
+日志在 `_work/check_menu/`。此检查不判断截图、材质、动画或实际帧率。
+
+```powershell
+python Tools/check_menu.py
+python Tools/check_menu.py --exe --controls
+```
 
 - **选人页面**（`SMishiMenu`，Slate，按 1920×1080 排版、随窗口缩放）：一排角色卡（她第一套战斗服的脸部特写），点进去是
   她的页面：左边大图跟着鼠标指的条目变，右边"战斗展示"（每套服装一张全身图）和"密室"（每个场景一张图；没有的写

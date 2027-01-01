@@ -127,6 +127,10 @@ public:
 	bool IsGameCamera() const { return bSkillCamera && GameCamLeft > 0.f; }
 
 	void Setup(AMishiCouple* InCouple);
+	/** Per-camera override. A battle keeps the project's lighting even after leaving a room. */
+	bool CanSetRoomMegaLights() const;
+	bool RoomMegaLightsOn() const;
+	void SetRoomMegaLights(bool bOn);
 	/** The rig's numbers are read (the first tick after the couple is ready). */
 	bool IsSetUp() const { return Couple.IsValid(); }
 	void ResetView();

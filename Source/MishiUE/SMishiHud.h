@@ -8,6 +8,7 @@
 class AMishiPlayerController;
 class AMishiCouple;
 class AMishiCameraPawn;
+class SComboButton;
 
 class SMishiHud : public SCompoundWidget
 {
@@ -17,9 +18,13 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	bool ToggleOutfits();
+	bool CloseOutfits();
 
 private:
 	TWeakObjectPtr<AMishiPlayerController> Owner;
+	TSharedPtr<SComboButton> OutfitButton;
+	TSharedRef<SWidget> OutfitList();
 
 	AMishiCouple* Couple() const;
 	AMishiCameraPawn* Cam() const;

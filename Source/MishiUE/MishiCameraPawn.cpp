@@ -18,6 +18,7 @@
 #include "EngineUtils.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 
 // Past the game's three rigs the orbit goes on round a sphere of the end rig's size, with no end (user 12-06: "能变成任意角度么",
 // then "上下也要能360旋转，所有角度不要有限制"): over her head and on down her back, under the floor and up again.  Degrees
@@ -65,11 +66,41 @@ namespace
 	}
 }
 
+bool AMishiCameraPawn::CanSetRoomMegaLights() const
+{
+	const AMishiCouple* C = Couple.Get();
+	return C && C->IsReady() && C->Slice().Kind == TEXT("eros");
+}
+
+bool AMishiCameraPawn::RoomMegaLightsOn() const
+{
+	const FPostProcessSettings& PP = Camera->PostProcessSettings;
+	if (PP.bOverride_bMegaLights)
+		return PP.bMegaLights;
+	// Leave the project's normal setting (including benchmark command lines) in effect until the user chooses.
+	static const IConsoleVariable* Project = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MegaLights.EnableForProject"));
+	return Project && Project->GetInt() != 0;
+}
+
+void AMishiCameraPawn::SetRoomMegaLights(bool bOn)
+{
+	if (!CanSetRoomMegaLights())
+		return;
+	FPostProcessSettings& PP = Camera->PostProcessSettings;
+	PP.bOverride_bMegaLights = true;
+	PP.bMegaLights = bOn;
+	CutView();
+	UE_LOG(LogMishi, Log, TEXT("room MegaLights: %s"), RoomMegaLightsOn() ? TEXT("on") : TEXT("off"));
+}
+
 void AMishiCameraPawn::Setup(AMishiCouple* InCouple)
 {
 	Couple = InCouple;
+	Camera->PostProcessSettings.bOverride_bMegaLights = false;
 	if (!InCouple || !InCouple->IsReady())
 		return;
+	if (FParse::Param(FCommandLine::Get(), TEXT("MishiRoomMegaLights")))
+		SetRoomMegaLights(true);
 	Rig = WithRigs(InCouple->Slice().Camera);
 	Anchor = InCouple->Slice().PostureAnchor;
 	if (InCouple->Slice().Kind == TEXT("showcase"))
