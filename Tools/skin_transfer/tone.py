@@ -98,6 +98,26 @@ def masked_mean(img, weight, sigma):
     return gauss(img * weight, sigma) / np.maximum(w, 1e-6), w
 
 
+def extend_factors(factor, weight, domain, sigma):
+    """Keep measured skin factors and fill gaps, including islands with no reference colour."""
+    thin = weight < 0.05
+    if not thin.any():
+        return factor
+    valid = domain & ~thin
+    if not valid.any():
+        return np.ones_like(factor)
+
+    # Even the wider filter has finite reach. The centre of the man's face has no
+    # samples at all, so fade to the material's typical gain as support runs out.
+    wide, support = masked_mean(factor, valid.astype(np.float32), sigma * 4.0)
+    typical = np.median(factor[valid], axis=0)
+    t = np.clip(support[thin, None] / 0.05, 0.0, 1.0)
+    t = t * t * (3.0 - 2.0 * t)
+    out = factor.copy()
+    out[thin] = typical + t * (np.clip(wide[thin], 0.2, 2.0) - typical)
+    return out
+
+
 def sample(img, u, v):
     """img (h, w, c) at UV (v up), bilinear."""
     h, w = img.shape[:2]
@@ -225,12 +245,7 @@ def main():
     L, wl = masked_mean(A, w, sigma)
     T, _ = masked_mean(T_raw, w, sigma)
     factor = np.clip(T / np.maximum(L, 1e-4), 0.2, 2.0)
-    # where there was too little skin of that kind round a texel to say (a nail, an ear's inside): the factor of a wider
-    # neighbourhood; then on past the islands
-    thin = wl < 0.05
-    if thin.any():
-        wide, _ = masked_mean(factor, (wl >= 0.05).astype(np.float32) * domain, sigma * 4.0)
-        factor[thin] = wide[thin]
+    factor = extend_factors(factor, wl, domain, sigma)
     factor = factor * (1.0 - ns[..., None]) + ns[..., None]
     enc = np.clip(factor * 127.5 + 0.5, 0, 255).astype(np.uint8)
     enc = np.concatenate([enc, np.full((n_out, n_out, 1), 255, np.uint8)], 2)

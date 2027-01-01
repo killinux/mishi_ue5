@@ -1,0 +1,59 @@
+"""Regression tests for skin colour gains with missing reference samples."""
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skin_transfer"))
+from tone import extend_factors
+
+
+class ToneTests(unittest.TestCase):
+    def test_isolated_head_uses_typical_skin_gain(self):
+        domain = np.zeros((32, 80), bool)
+        domain[:, :24] = True
+        domain[:, 48:] = True  # head, beyond the reach of the wider filter
+        weight = np.zeros(domain.shape, np.float32)
+        weight[:, :24] = 1
+        weight[:, 24:44] = 1  # filter spill outside the skin must not contribute
+        gain = np.full((*domain.shape, 3), 0.2, np.float32)
+        gain[:, :24] = [0.76, 0.95, 0.87]
+        gain[:, :2] = 2.0
+
+        result = extend_factors(gain, weight, domain, sigma=1)
+        np.testing.assert_array_equal(result[:, :24], gain[:, :24])
+        np.testing.assert_array_equal(result[:, 48:], np.broadcast_to(gain[0, 12], (32, 32, 3)))
+
+    def test_small_gap_keeps_local_colour(self):
+        domain = np.ones((64, 96), bool)
+        weight = np.ones(domain.shape, np.float32)
+        weight[31:34, 15:18] = 0
+        gain = np.ones((*domain.shape, 3), np.float32)
+        gain[:, :32] = [0.7, 0.8, 0.9]
+        gain[weight == 0] = 0.2
+        result = extend_factors(gain, weight, domain, sigma=1)
+        np.testing.assert_allclose(result[32, 16], gain[32, 14], atol=1e-6)
+
+    def test_large_gap_fades_from_neighbours_to_median(self):
+        domain = np.ones((32, 96), bool)
+        weight = np.ones(domain.shape, np.float32)
+        weight[:, 60:] = 0
+        gain = np.ones((*domain.shape, 3), np.float32)
+        gain[:, 40:60] = 0.6
+        result = extend_factors(gain, weight, domain, sigma=1)
+        line = result[16, 60:, 0]
+        self.assertAlmostEqual(line[0], 0.6, places=5)
+        self.assertAlmostEqual(line[-1], 1.0)
+        self.assertTrue(np.any((line > 0.61) & (line < 0.99)))
+        self.assertTrue(np.all(np.diff(line) >= -1e-6))
+
+    def test_missing_reference_is_neutral(self):
+        domain = np.ones((8, 8), bool)
+        gain = np.full((*domain.shape, 3), 0.2, np.float32)
+        result = extend_factors(gain, np.zeros(domain.shape, np.float32), domain, sigma=1)
+        np.testing.assert_array_equal(result, np.ones_like(gain))
+
+
+if __name__ == "__main__":
+    unittest.main()
