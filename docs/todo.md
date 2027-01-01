@@ -4,6 +4,29 @@
 
 完成一项就把 `[ ]` 改成 `[x]`，后面写上日期和提交号，例如 `[x] … —— 12-14 完成，abc1234`。
 
+## 2027-01-01 晚进度：奥莉拉娜 14 个密室（已暂停，仅剩打包与验证）
+
+用户要求先暂停并记录 TODO，下次接着完成。**现有可用的 `out\package\Windows\MishiUE.exe` 未被改动**，所有中间构建进程已干净退出，`MishiUE.uproject` 已还原。
+
+- **已完成**：
+  - 修复 `mishi` 导出器 `Assets/Mishi/Editor/MishiUeExport.cs` 两处问题：
+    1. 同预制体内嵌道具（`f_eros18_10` 的 `pc_toy003_nk` 排在 `pc_f01_nk` 前面）不再误选道具当角色根，自动挂载内嵌道具骨骼；
+    2. `Rebind` 改为优先按最高权重共享骨骼对齐（`Bip001 Head`），再把次要共享骨骼（`Bip001 Neck`，1.37 cm）残差吸收到顶点并统一绑定姿势。
+  - 全部 **14 个密室**已从 Unity 导出（绑定冲突全部 `0.00 cm`），并补回魔化 1「魔王巴尔」`ffm_eros01_10` 缺失的 7 条三语文本（`Rana_5`）。
+  - 皮肤 v0.3 校正图已生成 4 张并审计 0 全零像素：`Tools/skin_transfer/tone_all.py` 已将普通奥莉拉娜 `f`（偏冷白，`REDNESS_OWN=0`、`FACE_REDNESS_OWN=0.6`）与魔化 `f_fm`（小麦魔化肤色）分开计算目标肤色；30 项 Python 单元测试通过（含 `Tools/tests/test_tone.py` 新增用例）。
+  - 全部 **14 个密室**已 0 警告导入 UE5（`Content/Mishi/Maps/f_eros01_10` … `f_eros20_10`、`ffm_eros01_10`），14 组检查图及脸部特写（含 `ffm_eros01_10` 近距特写、`f_eros09_10` / `f_eros18_10` 靠枕道具）均已逐关目视确认正常。
+  - 全部 **14 张封面与角色头像**（头像取自 `f_eros19_10`）已拍完并微调复核（`Tools/make_menu.py` 已写入 `ROOM_VIEW`、`FACE_ROOM`、`FACE_CROP`），新版 `Import/_menu/menu.json`（11 人、11 场战斗、87 个密室、196 张图）和 `Content/Mishi/Maps/Menu.umap` 已导入并保存。
+  - 增量打包已跑到 Cook `38,000 / 40,208` 后按指令暂停，大部分烘焙结果已留在 `Saved/Cooked`。
+- **下次继续（预计 8–10 分钟收工）**：
+  1. [ ] 完成打包（菜单关卡已保存，可加 `-SkipMenu` 跳过重开编辑器）：
+     `powershell -NoProfile -ExecutionPolicy Bypass -File Tools\package.ps1 -SkipMenu -Out E:\code\othercode\mishi_ue5\out\package_new`
+  2. [ ] 保留 `out\package\Windows\MishiUE\Saved` 后安全替换目录（`out\package` -> `out\package_prev`，`out\package_new` -> `out\package`）。
+  3. [ ] 新版 exe 验证：
+     - `python Tools\check_menu.py --exe --controls`（99 个入口：主菜单 + 98 场景）
+     - `python Tools\check_playback.py --jobs 4 --scene f_eros01_10 --scene f_eros02_10 --scene f_eros03_10 --scene f_eros04_10 --scene f_eros05_10 --scene f_eros06_10 --scene f_eros07_10 --scene f_eros08_10 --scene f_eros09_10 --scene f_eros14_10 --scene f_eros18_10 --scene f_eros19_10 --scene f_eros20_10 --scene ffm_eros01_10`
+     - `python _work\scratch\exe_check.py menu fam=f tag=f_0101`（`_work/scratch/exe_check.py` 已修正则支持 `ffm_eros01_10`），确认通过后删 `out\package_prev`。
+  4. [ ] 运行 `python _work\scratch\dedupe_import_textures.py` 合并 14 个新密室的书房贴图硬链接，勾掉 E 节奥莉拉娜条目，按需提交并推送 `mishi_ue5` 与 `mishi` 改动。
+
 ## 2027-01-01 接手进度
 
 本机仍从 `out\package\Windows\MishiUE.exe` 启动。共 10 人、76 张服装卡、73 个密室、11 场战斗。
@@ -504,7 +527,7 @@
   9 蜃影女神、10 胡牌女神、11 虚幻叛客、12 怪盗女仆、21 千面杀神、25 倩丽仙影。（已做：19 摸金丽影。）
 - [ ] **芬妮克丝 10 个**：1 仙境奇想、2 梦魇舞者、3 红帽精灵、4 烂漫精灵、5 风雅御藏、6 魅影无形、7 嬉春、8 宠溺女神、
   18 苍穹浩瀚、25 魔法♥萝莎。（她的战斗场景是宠溺女神，密室一个都没有。）
-- [ ] **奥莉拉娜 14 个**：1 诱情之礼、2 贞洁律者、3 仲夏幻梦、4 恶魔甜心、5 幽魅魔使、6 永焰朱鸟、7 黑翼★诺雅、8 御灵神探、
+- [ ] **奥莉拉娜 14 个**（01-01 已完成导出、皮肤 v0.3、UE5 导入、检查图复核及菜单更新，仅剩打包与验证，见文首暂停进度）：1 诱情之礼、2 贞洁律者、3 仲夏幻梦、4 恶魔甜心、5 幽魅魔使、6 永焰朱鸟、7 黑翼★诺雅、8 御灵神探、
   9 傲骨飞将、14 洁白俪影、18 铁械战兔、19 异尸鬼妃、20 冰酿精选、魔化 1 魔王巴尔。
 - [ ] **蜜莉安 12 个**：1 腥红魅狐、2 惑心迷魅、3 圣夜女王、4 丰饶巫祭、5 边陲灾星、6 玉面天狐、13 光耀舞姬、16 绝命侍奉、
   17 镜华女神、21 纯白誓言、22 翠浪风华、魔化 1 魔王撒旦。

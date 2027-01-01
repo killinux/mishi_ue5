@@ -15,7 +15,7 @@
 # What the picture is made with (play, tour, shots, stills): NVIDIA's DLSS as DLAA where its plugin is installed and the card can,
 # the engine's TSR where not; -Upscale tsr|dlaa|quality|balanced|performance names another, -RR adds ray reconstruction.
 param(
-    [ValidateSet('find', 'build', 'cpp', 'import', 'play', 'tour', 'shots', 'stills', 'bench', 'editor')] [string]$Do = 'find',
+    [ValidateSet('find', 'build', 'cpp', 'import', 'character', 'play', 'tour', 'shots', 'stills', 'bench', 'editor')] [string]$Do = 'find',
     [string]$Slice = 'eros15_07',
     [switch]$Force,
     [string]$Shots = '',
@@ -102,7 +102,9 @@ function Invoke-Editor([string]$arguments, [string]$label) {
     Write-Host "$label ..."
     # (not -Wait: that waits for every process the engine started as well - with NVIDIA's DLSS plugin loaded the driver's
     # nvngx_update.exe helpers, which look for new DLSS models over the network and can sit there for good)
-    $p = Start-Process -FilePath $Editor -ArgumentList $arguments -PassThru
+    $options = @{}
+    if ($Do -eq 'character') { $options.WindowStyle = 'Hidden' }
+    $p = Start-Process -FilePath $Editor -ArgumentList $arguments -PassThru @options
     $null = $p.Handle
     $p.WaitForExit()
     $helpers = @(Get-CimInstance Win32_Process -Filter "Name='nvngx_update.exe'" -ErrorAction SilentlyContinue)
@@ -138,6 +140,17 @@ switch ($Do) {
         $n = 0
         do { Start-Sleep -Seconds 5; $n++; $r = & python $remote -c "print('up')" 2>&1 | Select-Object -Last 1 } while ($r -notmatch '^up' -and $n -lt 40)
         Write-Host "editor: $r after $($n * 5) s; build exit $code"
+        exit $code
+    }
+    'character' {
+        # Private entry point for import_character.py. Never send commands to an interactive editor.
+        if (-not $env:MISHI_CHARACTER_JOB) { throw 'Run python Tools/import_character.py <character>' }
+        $running = Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe' OR Name='UnrealEditor-Cmd.exe'"
+        if ($running | Where-Object { $_.CommandLine -match 'MishiUE[.]uproject' }) {
+            throw 'MishiUE is open. Close its editor before importing character assets.'
+        }
+        $script = (Join-Path $Root 'Tools\ue_character.py').Replace('\', '/')
+        $code = Invoke-Editor "`"$Project`" -run=pythonscript -script=`"$script`" -nullrhi -nosound -unattended -nosplash -nopause -NoCrashDialog" 'character'
         exit $code
     }
     'import' {

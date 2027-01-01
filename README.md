@@ -9,6 +9,8 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 截至 2027-01-01，本机 Windows 版有 10 个角色、73 个密室和 11 场战斗。
 可用 `python Tools/check_menu.py` 核对当前菜单。剩余工作见 [待办 E 节](docs/todo.md#e-还没做的密室12-27-盘点)。
 
+[蜜室关卡导入与打包原理](docs/room_pipeline.md) 整理了 Unity 导出、历史批处理、UE 关卡构建、菜单注册和 Windows 版验收。只导入角色数据表或衣柜网格不会新增蜜室。
+
 下面列出部分切片和启动方式。
 
 - **Ines（伊娜丝）eros15 × 房间 07**（`eros15_07`）—— 蜜室的一个场景（15 号姿势 = 噬界者的"亲密3"）。
@@ -46,6 +48,7 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 | `Source/MishiUE/` | C++ 游戏模块（见下表） |
 | `Tools/ue.ps1` | 一键：找引擎、编译、导入、运行、出检查图、录巡游片 |
 | `Tools/ue_remote.py` | 在**开着的编辑器**里跑一个 Python 脚本（Python Remote Execution） |
+| `Tools/import_character.py` | [按角色导入](#按角色导入) Unity 条目数据和本地着装模型 |
 | `Tools/import_slice.py` | 导入一个切片：贴图 / 音频 / 身体 + 动作 / 房间 / 材质 / 特效 / 关卡，可只跑其中几步 |
 | `Tools/mishi_anim.py` | 动作：Unity 逐帧轨道 → AnimSequence |
 | `Tools/mishi_materials.py` | 用代码生成母材质（皮肤 / 眼睛 / 头发 / 睫毛 / 泪 / 房间…）和每个游戏材质的实例 |
@@ -88,6 +91,25 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 - **VS 2022 Build Tools**：`D:\VS\BuildTools`（MSVC 14.44、Windows 11 SDK 22621、**.NET Framework 4.8 SDK** —— 没有它 UBT 报 "Could not find NetFxSDK"）。
 - ffmpeg：`D:\Program Files\ffmpeg\bin\ffmpeg.exe`；系统 Python 带 Pillow（拼版用；UE 自带的 Python 没有 numpy / Pillow）。
 - 角色材质数据来自 ripper_tpose 的 HQ 材质缓存 `E:\game_export\RiseOfEros\_meta\_hq_materials`（游戏材质的全部贴图和数值）。
+
+## 按角色导入
+
+在项目根目录运行。中文名、英文名和字母代号都可以。首次使用新代码时先运行 `powershell -File Tools\ue.ps1 build`，让编辑器识别 `FMishiCharacterRow`。
+
+```powershell
+python Tools/import_character.py --list
+python Tools/import_character.py 奥莉拉娜 --dry-run
+python Tools/import_character.py 奥莉拉娜
+```
+
+脚本默认做两件事。
+
+1. 从 `../mishi/Assets/Mishi/Generated` 读取该角色的条目标识、服装和场景编号，按完整 ID 关联本地切片及关卡。写入 UE 数据表 `/Game/Mishi/Characters/DT_<代号>`。例如 `Rana` 和 `f` 都对应 `DT_f`，普通和 FM 的同号条目分开保存。来源位置不同可加 `--generated "D:\路径\Assets\Mishi\Generated"`。
+2. 检查 `Import/wardrobe_<服装编号>/` 里该角色的着装模型。检查材质缓存后，只为待办项调用 `import_slice.py` 的贴图、骨骼网格和材质步骤。模型已保存且报告有效的会跳过。失败后可重跑同一命令。若主动替换了 FBX，可加 `--force` 重导该角色的服装。
+
+只要数据表可加 `--catalog-only`。只要着装模型可加 `--outfits-only`，此时无需 Unity 目录。`--dry-run` 不启动 UE。正式导入使用无窗口的独立 UE 进程，项目已打开时会停止并提示。失败详情见 `Saved/Logs/MishiUE.log` 和各切片的 `ue_import_report.json`。
+
+数据表分别列出来源、已有切片和已保存的地图。只有来源记录的条目不会成为可玩关卡。此命令不会导出场景、修改关卡或菜单、截图或打包。
 
 ## 工作循环
 

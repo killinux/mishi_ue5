@@ -16,8 +16,6 @@ import subprocess
 import sys
 import tempfile
 
-from PIL import Image
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "Import", "_menu")
@@ -110,27 +108,37 @@ ROOM_VIEW = {"j_eros23_10": FRONT, "m_eros05_10": FRONT,
              "k_eros04_10": {"yaw": 90, "y": 0.5, "zoom": 0.8}, "k_eros07_10": {"yaw": 0, "y": -1, "zoom": 0.6},
              # (22 keeps the game's own view: its camera aims above them, and nearer they left the picture.
              #  Misa's 26 opens between their legs - from the side, near: this posture's views stand far off)
-             "c_eros26_10": {"yaw": 90, "y": 0.5, "zoom": 0.45}}
+             "c_eros26_10": {"yaw": 90, "y": 0.5, "zoom": 0.45},
+             # (01-01, Rana's: 1 2 7 20 open on his back, 8 on her back -> side/front; 6 wider front so her head stays in the tall card;
+             #  19 is a high bird's-eye view -> upright closer; ffm 1 sits off-centre in the game's view -> 3/4 view centred on both)
+             "f_eros01_10": SIDE, "f_eros02_10": SIDE,
+             "f_eros06_10": {"yaw": 180, "y": 0.55, "zoom": 1.85},
+             "f_eros07_10": FRONT,
+             "f_eros08_10": {"yaw": 90, "y": 0.5, "zoom": 0.85},
+             "f_eros19_10": {"yaw": 180, "y": -1, "zoom": 0.45},
+             "f_eros20_10": {"yaw": 90, "y": 0.5, "zoom": 0.85},
+             "ffm_eros01_10": {"yaw": 215, "y": 0.5, "zoom": 1.0}}
 
 
 # A character with rooms alone (no battle to take her card's face from - 12-27, Misa and Keleira): her face in one of her
 # rooms, the one named here (a posture where nothing covers it); without one her card shows her first room, upright.
 FACE_ROOM = {"c": "c_eros07_10",        # (Misa's posture 7: her face from the front, nobody else in the picture)
-             "k": "k_eros03_10"}        # (Keleira's posture 3: she is above him, her face alone before the ceiling)
+             "k": "k_eros03_10",        # (Keleira's posture 3: she is above him, her face alone before the ceiling)
+             "f": "f_eros19_10"}        # (Rana's posture 19: her face from the front, bright and unobstructed)
 # (the check lists' own view of her face, two seconds into the first part - taken later and held, her head had moved out of
 # the middle and her eyes were shut)
 ROOM_FACE = {"name": "menu_face", "at": 2.0, "seconds": 1.0, "bone": "Bip001-Head", "offset_local": [6, -6, 0], "from": [0.25, -1, 0.5],
              "distance": 52}
 # where her head is in that still - (x, y) of the picture - and how much of its height the card takes (measured on the two
 # stills with a grid over them, 12-27: both heads stand in the middle, a card of four fifths of the height has them larger)
-FACE_CROP = {"c": (0.52, 0.52, 0.8), "k": (0.52, 0.48, 0.8)}
+FACE_CROP = {"c": (0.52, 0.52, 0.8), "k": (0.52, 0.48, 0.8), "f": (0.50, 0.52, 0.8)}
 
 
-def slices():
+def slices(require_map=True):
     out = []
     for name in sorted(os.listdir(os.path.join(ROOT, "Import"))):
         path = os.path.join(ROOT, "Import", name, "slice.json")
-        if not os.path.isfile(path) or not os.path.isfile(os.path.join(ROOT, "Content", "Mishi", "Maps", name + ".umap")):
+        if not os.path.isfile(path) or (require_map and not os.path.isfile(os.path.join(ROOT, "Content", "Mishi", "Maps", name + ".umap"))):
             continue
         with open(path, encoding="utf-8") as f:
             s = json.load(f)
@@ -212,6 +220,7 @@ def shoot(e, reshoot):
 def crop(path, aspect, size, at=None):
     """The middle of a still at the given width / height, at the given size; at = (x, y, part): the piece around that point of
     the picture instead, part of its height tall (kept inside the picture)."""
+    from PIL import Image
     im = Image.open(path).convert("RGB")
     w, h = im.size
     if at:

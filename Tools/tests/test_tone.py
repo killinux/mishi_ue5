@@ -69,6 +69,14 @@ class ToneTests(unittest.TestCase):
         result = extend_factors(gain, np.zeros(domain.shape, np.float32), domain, sigma=1)
         np.testing.assert_array_equal(result, np.ones_like(gain))
 
+    def test_rana_and_baal_fm_keep_separate_targets(self):
+        self.assertEqual(tone_all.NUDE["f"], "pc_f01_nk_body")
+        self.assertEqual(tone_all.NUDE["f_fm"], "pc_f01_fm_nk_body")
+        self.assertEqual(tone_all.REDNESS_OWN["f"], 0.0)
+        self.assertAlmostEqual(tone_all.FACE_REDNESS_OWN["f"], 0.6)
+        self.assertNotIn("f_fm", tone_all.REDNESS_OWN)
+        self.assertNotIn("f_fm", tone_all.FACE_REDNESS_OWN)
+
 
 if __name__ == "__main__":
     unittest.main()
