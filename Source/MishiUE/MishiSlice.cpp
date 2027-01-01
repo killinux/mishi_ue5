@@ -347,6 +347,39 @@ bool FMishiSlice::Parse(const FString& Json, FString& OutError)
 		P.FemaleFx = Str(O, TEXT("female_fx"));
 		P.MaleFx = Str(O, TEXT("male_fx"));
 	});
+	// Older levels sometimes store an Animator state label (e.g. "pc_g01_nk@eros01_p1 0")
+	// instead of the part name. Repair these once, after all forward references can resolve.
+	for (FMishiPart& P : Parts)
+	{
+		if (P.Next.IsEmpty() || Part(P.Next))
+			continue;
+
+		int32 AtIndex, Space;
+		FString Clip = P.Next.FindLastChar(TEXT('@'), AtIndex) ? P.Next.Mid(AtIndex + 1) : P.Next;
+		if (Clip.FindChar(TEXT(' '), Space))
+			Clip.LeftInline(Space);
+		const FMishiPart* Successor = Parts.FindByPredicate([&](const FMishiPart& Other)
+		{
+			return &Other != &P && !Clip.IsEmpty() && (Other.FemaleClip == Clip || Other.MaleClip == Clip);
+		});
+		if (!Successor && !P.bLoop)
+		{
+			// Some rooms have no p5 clip at all. Follow the room's own return path to phase 1
+			// (sometimes t2_out -> p1). Only take a fallback that actually reaches a loop.
+			Successor = Part(StateFor(P.Phase, 0));
+			const FMishiPart* End = Successor;
+			for (int32 I = 0; End && !End->bLoop && I < Parts.Num(); ++I)
+				End = Part(End->Next);
+			if (!End || !End->bLoop)
+				Successor = Parts.FindByPredicate([](const FMishiPart& Other) { return Other.bLoop; });
+		}
+		// With no safe successor leave a one-shot at its end, as for an empty next field.
+		// Retrying the invalid name every tick would also flood the log.
+		if (!P.bLoop)
+			UE_LOG(LogMishi, Log, TEXT("%s: resolved next for %s: %s -> %s"), *Posture, *P.Name, *P.Next,
+				Successor ? *Successor->Name : TEXT("(end)"));
+		P.Next = Successor ? Successor->Name : FString();
+	}
 	Tracks.Reset();
 	if (const FObj T = Obj(Root, TEXT("shape_tracks")))
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Kv : T->Values)

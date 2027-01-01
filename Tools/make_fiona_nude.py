@@ -18,7 +18,6 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DST = os.path.join(ROOT, "Import", "wardrobe_fiona_nude")
 BLEND = r"E:\game_export\Vindictus\Fiona\blend\Fiona_BaseBody\Fiona_BaseBody.blend"
 BLENDER = r"D:\Program Files\blender-3.6.15-windows-x64\blender.exe"
-MESH = "/Game/Mishi/wardrobe_fiona_nude/Female/female.female"
 
 
 def main():
@@ -75,7 +74,7 @@ def main():
     p = os.path.join(ROOT, "Import", "fiona_s01", "slice.json")
     with open(p, encoding="utf-8") as f:
         s = json.load(f)
-    s["outfits"] = [{"label": "白色荷叶短裙", "mesh": "", "nude": False}, {"label": "无", "mesh": MESH, "nude": True}]
+    s["outfits"] = mfs.outfits(True)
     with open(p, "w", encoding="utf-8") as f:
         json.dump(s, f, ensure_ascii=False, indent=1)
     print("fiona_s01 outfits", [o["label"] for o in s["outfits"]])

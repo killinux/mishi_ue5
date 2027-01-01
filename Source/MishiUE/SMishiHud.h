@@ -23,10 +23,12 @@ public:
 
 private:
 	TWeakObjectPtr<AMishiPlayerController> Owner;
+	TAttribute<bool> CanEditScene;
 	TSharedPtr<SComboButton> OutfitButton;
 	TSharedRef<SWidget> OutfitList();
 
 	AMishiCouple* Couple() const;
 	AMishiCameraPawn* Cam() const;
-	TSharedRef<SWidget> Button(TAttribute<FText> Label, TFunction<void()> OnClick, TFunction<bool()> IsOn = nullptr, float Width = 84.f);
+	TSharedRef<SWidget> Button(TAttribute<FText> Label, TFunction<void()> OnClick, TFunction<bool()> IsOn = nullptr,
+		float Width = 84.f, bool bAllowDuringPhoto = false);
 };

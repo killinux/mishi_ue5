@@ -137,7 +137,8 @@ def slices():
         if s.get("kind") in ("stage", "wardrobe"):
             continue                # a stage alone (stage_<id>): the battle scenes switch to it, it is nobody's entry;
                                     # a wardrobe outfit (Tools/make_wardrobe.py) is a body to put on, no scene
-        outfits = len(s.get("outfits") or [])
+        wardrobe = s.get("outfits") or []
+        outfits = len(wardrobe)
         kind = "showcase" if s.get("kind") == "showcase" else "eros"
         who = (s.get("female") or {})
         cid = who.get("character") or (re.match(r"pc_([a-z]\d+)", who.get("root") or "") or [None, None])[1]
@@ -150,7 +151,7 @@ def slices():
         posture = re.search(r"_posture_(\d+)$", str(s.get("posture") or ""))
         out.append({"slice": name, "kind": kind, "letter": cid[0] if re.match(r"^[a-m]\d", cid) else cid,
                     "title": s.get("title") or name, "outfits": outfits, "posture": int(posture.group(1)) if posture else None,
-                    "posture_id": str(s.get("posture") or "")})
+                    "posture_id": str(s.get("posture") or ""), "outfit_meshes": [o.get("mesh", "") for o in wardrobe]})
     return out
 
 

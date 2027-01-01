@@ -257,8 +257,11 @@ void UMishiDress::Wear(USkeletalMesh* Mesh, USkeletalMeshComponent* InLeader)
 	{
 		const FString Package = FPackageName::ObjectPathToPackageName(Mesh->GetPathName());
 		const FString Short = FPackageName::GetShortName(Package) + TEXT("_helpers");
-		const FString Path = FPackageName::GetLongPackagePath(Package) / Short + TEXT(".") + Short;
-		if (const UMishiHelperTable* Table = LoadObject<UMishiHelperTable>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		const FString TablePackage = FPackageName::GetLongPackagePath(Package) / Short;
+		// Most outfits have no helper table. Avoid issuing a failed streaming request on each swap.
+		const UMishiHelperTable* Table = FPackageName::DoesPackageExist(TablePackage)
+			? LoadObject<UMishiHelperTable>(nullptr, *(TablePackage + TEXT(".") + Short)) : nullptr;
+		if (Table)
 		{
 			int32 Used = 0;
 			for (const FMishiHelperDriven& H : Table->Helpers)

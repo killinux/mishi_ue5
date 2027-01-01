@@ -232,6 +232,9 @@ public:
 	bool IsReady() const { return bReady; }
 	bool HasFx() const { return Fx.NumActions() > 0; }
 	bool HasAura() const { return Aura.NumActions() > 0 && !Data.AuraAction.IsEmpty(); }
+	bool HasVoices() const { return bHasVoices; }
+	bool HasSfx() const { return bHasSfx; }
+	bool HasHitFx() const { return bHasHitFx; }
 	/** The effects out of the picture and back again, lights and all (a path-traced still: their meshes are not in the ray
 	    tracing scene, and a glow on the floor from nothing is worse than none). */
 	void SetFxHidden(bool bOut);
@@ -249,6 +252,7 @@ public:
 	/** The current part again, from this many seconds into it (look-dev stills of one moment of the motion). */
 	void Seek(float Seconds);
 	void SetShowHim(bool bShow);
+	void SetVoiceLanguage(int32 Language);
 	void SetSfx(bool bOn);
 	void SetHisStyle(int32 Style);
 	float GetWet() const { return Wet; }
@@ -286,6 +290,9 @@ private:
 	float Wet = 0.f;
 	float Flush = 0.f;
 	FString SfxFile;                      // the part loop that plays now
+	bool bHasVoices = false;
+	bool bHasSfx = false;
+	bool bHasHitFx = false;
 	int32 CueIndex = 0;                   // the part's next cue
 	int32 AutoIndex = -1;                 // where the auto mode is in the slice's round
 	FMishiFx Fx;                          // the skills' baked effects
@@ -305,6 +312,7 @@ private:
 	void StartMove(const FVector& To, float Seconds);
 	void StepMove(float DeltaSeconds);
 	void StepFx(float DeltaSeconds);
+	void PrepareCues();
 	void SkipCues();
 	void FireCues();
 	float SfxVolumeNow = 0.f;
@@ -338,6 +346,7 @@ private:
 	UMishiAnimInstance* Player(USkeletalMeshComponent* Body) const;
 	int32 OutfitIndex = 0, DressedIndex = 0;
 	void PlayVoice(const FString& PartName);
+	void PlayLine(const FString& PartName, const FString& Jp, const FString& En, float Volume);
 	void ApplySfx(const FString& PartName);
 	void ResetAutoTimer();
 	void ApplyShapes();

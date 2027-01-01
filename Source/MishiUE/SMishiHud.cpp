@@ -35,7 +35,8 @@ AMishiCameraPawn* SMishiHud::Cam() const
 	return Owner.IsValid() ? Owner->GetCam() : nullptr;
 }
 
-TSharedRef<SWidget> SMishiHud::Button(TAttribute<FText> Label, TFunction<void()> OnClick, TFunction<bool()> IsOn, float Width)
+TSharedRef<SWidget> SMishiHud::Button(TAttribute<FText> Label, TFunction<void()> OnClick, TFunction<bool()> IsOn,
+	float Width, bool bAllowDuringPhoto)
 {
 	// (at least Width, and as wide as its label: a showcase's "zhan dou zhan zi" lost its fourth character to a fixed width)
 	return SNew(SBox)
@@ -43,6 +44,7 @@ TSharedRef<SWidget> SMishiHud::Button(TAttribute<FText> Label, TFunction<void()>
 		.HeightOverride(34.f)
 		[
 			SNew(SButton)
+			.IsEnabled(bAllowDuringPhoto ? TAttribute<bool>(true) : CanEditScene)
 			.IsFocusable(false)
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
@@ -114,6 +116,10 @@ TSharedRef<SWidget> SMishiHud::OutfitList()
 void SMishiHud::Construct(const FArguments& InArgs)
 {
 	Owner = InArgs._Owner;
+	// The controller already suspends hotkeys while samples accumulate. Keep the
+	// photo/cancel and return buttons active and lock all other mouse controls.
+	CanEditScene = TAttribute<bool>::CreateLambda([Controller = Owner]()
+		{ return Controller.IsValid() && !Controller->IsTakingPhoto(); });
 	SetVisibility(EVisibility::SelfHitTestInvisible);
 
 	// (a wrap box: a showcase's nine actions, the switches and the camera presets are wider than a 1600 px window)
@@ -123,7 +129,7 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	[
 		SNew(SBox).Visibility(AMishiMenuController::HasMenu() ? EVisibility::Visible : EVisibility::Collapsed)
 		[
-			Button(MISHI_TEXT("\u8FD4\u56DE\u9009\u4EBA"), [this]() { if (Owner.IsValid()) AMishiMenuController::OpenMenu(Owner.Get()); }, nullptr, 100.f)
+			Button(MISHI_TEXT("\u8FD4\u56DE\u9009\u4EBA"), [this]() { if (Owner.IsValid()) Owner->ReturnToMishiMenu(); }, nullptr, 100.f, true)
 		]
 	];
 	// a button per phase of the slice (the eros mode's four, a showcase's actions under their own names): those the slice has
@@ -148,11 +154,17 @@ void SMishiHud::Construct(const FArguments& InArgs)
 		}));
 		Bar->AddSlot().Padding(3.f)[B];
 	}
-	// what only a couple's scene has: him, the blush
+	// The character controls require a second actor. Phase-driven skin controls
+	// also work in the six single-character rooms.
 	const TAttribute<EVisibility> CoupleOnly = TAttribute<EVisibility>::CreateLambda([this]()
 	{
 		const AMishiCouple* C = Couple();
-		return !C || !C->IsReady() || C->Slice().bMale ? EVisibility::Visible : EVisibility::Collapsed;
+		return C && C->IsReady() && C->Slice().bMale ? EVisibility::Visible : EVisibility::Collapsed;
+	});
+	const TAttribute<EVisibility> RoomOnly = TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		const AMishiCouple* C = Couple();
+		return C && C->IsReady() && C->Slice().Kind == TEXT("eros") ? EVisibility::Visible : EVisibility::Collapsed;
 	});
 	Bar->AddSlot().Padding(FMargin(14.f, 3.f, 3.f, 3.f))
 	[
@@ -165,18 +177,26 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	Bar->AddSlot().Padding(3.f)
 	[
 		// "da ji: kai / guan" - the hits' weight: the stop, the blow on the picture, the ghosts (key Y, 12-20)
-		Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
-				return C && !C->bHitFx ? MISHI_TEXT("打击：关") : MISHI_TEXT("打击：开"); }),
-			[this]() { if (AMishiCouple* C = Couple()) C->bHitFx = !C->bHitFx; },
-			[this]() { const AMishiCouple* C = Couple(); return C && C->bHitFx; }, 96.f)
+		SNew(SBox).Visibility_Lambda([this]()
+			{ const AMishiCouple* C = Couple(); return C && C->IsReady() && C->HasHitFx() ? EVisibility::Visible : EVisibility::Collapsed; })
+		[
+			Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
+					return C && !C->bHitFx ? MISHI_TEXT("打击：关") : MISHI_TEXT("打击：开"); }),
+				[this]() { if (AMishiCouple* C = Couple()) C->bHitFx = !C->bHitFx; },
+				[this]() { const AMishiCouple* C = Couple(); return C && C->bHitFx; }, 96.f)
+		]
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
 		// "yu yin: ri / ying / guan"
-		Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
-				const int32 L = C ? C->VoiceLanguage : 0;
-				return L == 1 ? MISHI_TEXT("\u8BED\u97F3\uFF1A\u65E5") : L == 2 ? MISHI_TEXT("\u8BED\u97F3\uFF1A\u82F1") : MISHI_TEXT("\u8BED\u97F3\uFF1A\u5173"); }),
-			[this]() { if (AMishiCouple* C = Couple()) C->VoiceLanguage = (C->VoiceLanguage + 1) % 3; }, nullptr, 96.f)
+		SNew(SBox).Visibility_Lambda([this]()
+			{ const AMishiCouple* C = Couple(); return C && C->IsReady() && C->HasVoices() ? EVisibility::Visible : EVisibility::Collapsed; })
+		[
+			Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
+					const int32 L = C ? C->VoiceLanguage : 0;
+					return L == 1 ? MISHI_TEXT("\u8BED\u97F3\uFF1A\u65E5") : L == 2 ? MISHI_TEXT("\u8BED\u97F3\uFF1A\u82F1") : MISHI_TEXT("\u8BED\u97F3\uFF1A\u5173"); }),
+				[this]() { if (AMishiCouple* C = Couple()) C->SetVoiceLanguage((C->VoiceLanguage + 1) % 3); }, nullptr, 96.f)
+		]
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
@@ -201,14 +221,18 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
-		// "yin xiao" - the parts' sound loops
-		Button(MISHI_TEXT("\u97F3\u6548"),
-			[this]() { if (AMishiCouple* C = Couple()) C->SetSfx(!C->bSfx); },
-			[this]() { const AMishiCouple* C = Couple(); return C && C->bSfx; }, 64.f)
+		// "yin xiao" - loops or sound-effect cues
+		SNew(SBox).Visibility_Lambda([this]()
+			{ const AMishiCouple* C = Couple(); return C && C->IsReady() && C->HasSfx() ? EVisibility::Visible : EVisibility::Collapsed; })
+		[
+			Button(MISHI_TEXT("\u97F3\u6548"),
+				[this]() { if (AMishiCouple* C = Couple()) C->SetSfx(!C->bSfx); },
+				[this]() { const AMishiCouple* C = Couple(); return C && C->bSfx; }, 64.f)
+		]
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
-		SNew(SBox).Visibility(CoupleOnly)
+		SNew(SBox).Visibility(RoomOnly)
 		[
 			// "chao hong" - sweat and blush following the phase
 			Button(MISHI_TEXT("\u6F6E\u7EA2"),
@@ -218,7 +242,7 @@ void SMishiHud::Construct(const FArguments& InArgs)
 	];
 	Bar->AddSlot().Padding(3.f)
 	[
-		SNew(SBox).Visibility(CoupleOnly)
+		SNew(SBox).Visibility(RoomOnly)
 		[
 			// "chu han: kai / guan" - sweat on its own (key G): off, the skin stays dry whatever the phase
 			Button(TAttribute<FText>::CreateLambda([this]() { const AMishiCouple* C = Couple();
@@ -267,6 +291,7 @@ void SMishiHud::Construct(const FArguments& InArgs)
 		SNew(SBox).Visibility(HasOutfits).MinDesiredWidth(150.f).HeightOverride(34.f)
 		[
 			SAssignNew(OutfitButton, SComboButton)
+			.IsEnabled(CanEditScene)
 			.IsFocusable(false)
 			.Method(EPopupMethod::UseCurrentWindow)
 			.MenuPlacement(MenuPlacement_AboveAnchor)
@@ -338,7 +363,7 @@ void SMishiHud::Construct(const FArguments& InArgs)
 		// "pai zhao" - a path-traced photo of the view (key P) into Pictures/Mishi; while it works the button counts the samples
 		Button(TAttribute<FText>::CreateLambda([this]() { return FText::FromString(Owner.IsValid() ? Owner->PhotoLabel() : FString(TEXT("拍照"))); }),
 			[this]() { if (Owner.IsValid()) Owner->TakePhoto(); },
-			[this]() { return Owner.IsValid() && Owner->IsTakingPhoto(); }, 150.f)
+			[this]() { return Owner.IsValid() && Owner->IsTakingPhoto(); }, 150.f, true)
 	];
 	Bar->AddSlot().Padding(3.f)
 	[

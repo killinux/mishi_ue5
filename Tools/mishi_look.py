@@ -262,6 +262,11 @@ def place_room(eas, meshes, instances, placements, warn, props=()):
             comp.set_collision_response_to_channel(unreal.CollisionChannel.ECC_CAMERA, unreal.CollisionResponseType.ECR_IGNORE)
             a.set_editor_property("tags", [unreal.Name("MishiProp")])
             prop_parts += 1
+        # Tiny decorative pieces can still be drawn, but Chaos cannot create a
+        # collision body when all three scale axes are below its tolerance.
+        if max(abs(x) for x in p["scale"]) < 1.e-4:
+            comp.set_editor_property("use_default_collision", False)
+            comp.set_collision_profile_name("NoCollision")
         a.set_actor_scale3d(ue_scale(p["scale"]))
         for i, mname in enumerate(p.get("materials", [])):
             mi = instances.get(mname) if mname else None

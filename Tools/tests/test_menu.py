@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_menu
 import make_menu as menu
+from make_fiona_slice import outfits as fiona_outfits
 
 
 def room(letter, number, pid="", scene=None):
@@ -16,6 +17,26 @@ def room(letter, number, pid="", scene=None):
 
 
 class MenuTests(unittest.TestCase):
+    def test_stage_template_cannot_supply_another_characters_wardrobe(self):
+        own = fiona_outfits(True)
+        self.assertEqual(len(fiona_outfits(False)), 1)
+        self.assertEqual(own[0]["mesh"], "")
+        self.assertEqual(own[0]["label"], "白色荷叶短裙")
+        self.assertEqual(len(own), 2)
+        entry = dict(kind="showcase", title="菲欧娜 · 白色荷叶短裙（PCF_005）", slice="fiona_s01",
+                     letter="fiona", outfits=2, outfit_meshes=[o["mesh"] for o in own])
+        char = dict(name=menu.NAMES["fiona"], image=0, rooms=[], outfits=2,
+                    battles=[dict(menu.menu_item(entry), image=0)])
+        char["suits"] = menu.suits_of(char)
+        data = dict(characters=[char], images=["test"])
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "test.png").touch()
+            self.assertEqual(check_menu.check(data, [entry], folder), [])
+            entry["outfit_meshes"][1] = "/Game/Mishi/wardrobe_m01/Female/female.female"
+            errors = check_menu.check(data, [entry], folder)
+            self.assertTrue(any("another character" in error for error in errors))
+
     def test_all_room_buttons(self):
         # The three extra number ones must coexist with each family's regular number one.
         fm = {"e": "suit_Miri_FM_posture_1", "f": "suit_Rana_FM_posture_1", "g": "suit_Luf_FM_posture_1"}

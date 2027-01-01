@@ -187,6 +187,7 @@ void AMishiCouple::BeginPlay()
 	bReady = LoadSlice();
 	if (!bReady)
 		return;
+	PrepareCues();
 	PlaceBodies();
 	HomeXform = GetActorTransform();
 	bHome = true;
@@ -489,19 +490,105 @@ void AMishiCouple::SetShowHim(bool bShow)
 	SetHisStyle(bShow ? HisShownStyle : 2);
 }
 
+void AMishiCouple::PrepareCues()
+{
+	// Several poses share a voice list. Match the full clip token (eros02_p1, etc.),
+	// keeping a playable same-part fallback for poses that intentionally share a line.
+	TArray<FMishiVoice> Selected;
+	for (const FMishiPart& P : Data.Parts)
+	{
+		const FMishiVoice* Best = nullptr;
+		const FString Token = TEXT("_") + P.FemaleClip + TEXT("_");
+		for (const FMishiVoice& V : Data.Voices)
+		{
+			if (V.Part != P.Name || (!FindSound(V.Jp) && !FindSound(V.En)))
+				continue;
+			const bool bMatches = !P.FemaleClip.IsEmpty() && (V.Jp.Contains(Token) || V.En.Contains(Token));
+			if (!Best || bMatches)
+				Best = &V;
+			if (bMatches)
+				break;
+		}
+		if (Best)
+		{
+			Selected.Add(*Best);
+			UE_LOG(LogMishi, Verbose, TEXT("voice part %s clip=%s jp=%s en=%s"), *P.Name, *P.FemaleClip, *Best->Jp, *Best->En);
+		}
+	}
+	Data.Voices = MoveTemp(Selected);
+	bHasVoices = !Data.Voices.IsEmpty();
+	bHasSfx = Data.Sfx.ContainsByPredicate([this](const FMishiSfx& X) { return FindSound(X.File) != nullptr; });
+	bHasHitFx = false;
+	for (auto& Pair : Data.Cues)
+	{
+		for (FMishiCue& C : Pair.Value)
+		{
+			// Older battle timelines store some spoken lines as one-shot effects.
+			// Route them through the stoppable voice component, including single-language lines.
+			if (C.Kind == 0 && FPaths::GetCleanFilename(C.File).StartsWith(TEXT("vo_")))
+			{
+				C.Kind = 1;
+				const FString Stem = FPaths::GetBaseFilename(C.File, false);
+				if (Stem.EndsWith(TEXT("_jp")) || Stem.EndsWith(TEXT("_en")))
+				{
+					const FString Ext = FPaths::GetExtension(C.File, true);
+					C.Jp = Stem.LeftChop(2) + TEXT("jp") + Ext;
+					C.En = Stem.LeftChop(2) + TEXT("en") + Ext;
+				}
+				else
+					C.Jp = C.En = C.File;
+				UE_LOG(LogMishi, Verbose, TEXT("voice cue %s file=%s"), *Pair.Key, *C.File);
+			}
+			if (C.Kind == 0 && FindSound(C.File))
+				bHasSfx = true;
+			if (C.Kind == 1 && (FindSound(C.Jp) || FindSound(C.En)))
+				bHasVoices = true;
+			if (C.Kind >= 7 && C.Kind <= 10)
+				bHasHitFx = true;
+		}
+	}
+}
+
+void AMishiCouple::SetVoiceLanguage(int32 Language)
+{
+	Language = FMath::Clamp(Language, 0, 2);
+	if (Language == VoiceLanguage)
+		return;
+	VoiceLanguage = Language;
+	Voice->Stop();
+	OnSound.Broadcast(TEXT("voice"), FString(), 0.f);
+	UE_LOG(LogMishi, Log, TEXT("voice language: %d"), VoiceLanguage);
+}
+
 void AMishiCouple::PlayVoice(const FString& PartName)
 {
 	const FMishiVoice* V = Data.Voices.FindByPredicate([&PartName](const FMishiVoice& X) { return X.Part == PartName; });
-	if (!V || VoiceLanguage == 0)
-		return;
-	const FString& File = VoiceLanguage == 1 ? (V->Jp.IsEmpty() ? V->En : V->Jp) : (V->En.IsEmpty() ? V->Jp : V->En);
-	if (USoundBase* S = FindSound(File))
+	if (V)
+		PlayLine(PartName, V->Jp, V->En, 1.f);
+}
+
+void AMishiCouple::PlayLine(const FString& PartName, const FString& Jp, const FString& En, float Volume)
+{
+	if (VoiceLanguage == 0)
 	{
-		Voice->Stop();
-		Voice->SetSound(S);
-		Voice->Play();
-		OnSound.Broadcast(TEXT("voice"), File, 1.f);
+		UE_LOG(LogMishi, Verbose, TEXT("voice muted %s"), *PartName);
+		return;
 	}
+	const FString* File = VoiceLanguage == 1 ? &Jp : &En;
+	USoundBase* Sound = FindSound(*File);
+	if (!Sound)
+	{
+		File = VoiceLanguage == 1 ? &En : &Jp;
+		Sound = FindSound(*File);
+	}
+	if (!Sound)
+		return;
+	Voice->Stop();
+	Voice->SetSound(Sound);
+	Voice->SetVolumeMultiplier(Volume);
+	Voice->Play();
+	OnSound.Broadcast(TEXT("voice"), *File, Volume);
+	UE_LOG(LogMishi, Verbose, TEXT("voice play %s lang=%d file=%s"), *PartName, VoiceLanguage, **File);
 }
 
 void AMishiCouple::SetSfx(bool bOn)
@@ -650,18 +737,8 @@ void AMishiCouple::FireCues()
 				OnSound.Broadcast(TEXT("shot"), C.File, C.Volume * SfxVolume);      // plays to its end, whatever follows
 			}
 		}
-		else if (C.Kind == 1 && VoiceLanguage != 0)
-		{
-			const FString& File = VoiceLanguage == 1 ? (C.Jp.IsEmpty() ? C.En : C.Jp) : (C.En.IsEmpty() ? C.Jp : C.En);
-			if (USoundBase* S = FindSound(File))
-			{
-				Voice->Stop();
-				Voice->SetSound(S);
-				Voice->SetVolumeMultiplier(C.Volume);
-				Voice->Play();
-				OnSound.Broadcast(TEXT("voice"), File, C.Volume);
-			}
-		}
+		else if (C.Kind == 1)
+			PlayLine(P->Name, C.Jp, C.En, C.Volume);
 		else if (C.Kind == 2)
 			OnShake.Broadcast(C.Amplitude, C.Duration, C.Frequency);
 		else if (C.Kind == 4 && bHome)

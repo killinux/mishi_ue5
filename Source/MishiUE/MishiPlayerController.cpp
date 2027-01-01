@@ -27,6 +27,7 @@
 #include "EngineUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
@@ -111,6 +112,8 @@ FString AMishiPlayerController::PictureName() const
 
 void AMishiPlayerController::SetUpscale(int32 Mode)
 {
+	if (bPathTracing)
+		return;
 	// what DLSS renders of the picture's width: all of it (DLAA: its anti-aliasing alone), two thirds, 58 %, half
 	static const float Percent[] = {100.f, 100.f, 66.7f, 58.f, 50.f};
 	Mode = FMath::Clamp(Mode, 0, int32(UE_ARRAY_COUNT(Percent)) - 1);
@@ -131,6 +134,8 @@ void AMishiPlayerController::SetUpscale(int32 Mode)
 
 void AMishiPlayerController::SetRayReconstruction(bool bOn)
 {
+	if (bPathTracing)
+		return;
 	bOn = bOn && Upscale > 0 && HasRayReconstruction();
 	DlssEnable(TEXT("EnableDLSSRR"), bOn);
 	bRayReconstruction = bOn;
@@ -160,10 +165,22 @@ void AMishiPlayerController::MishiRoomMegaLights(int32 On)
 
 void AMishiPlayerController::MishiWardrobe()
 {
-	if (!bHudShown || !Hud.IsValid())
+	if (!bHudShown || !Hud.IsValid() || IsTakingPhoto())
 		return;
 	const bool bOpen = Hud->ToggleOutfits();
 	UE_LOG(LogMishi, Log, TEXT("wardrobe: %s (%d outfits)"), bOpen ? TEXT("open") : TEXT("closed"), Couple.IsValid() ? Couple->NumOutfits() : 0);
+}
+
+void AMishiPlayerController::MishiVoice(int32 Language)
+{
+	if (AMishiCouple* C = Couple.Get())
+		C->SetVoiceLanguage(Language);
+}
+
+void AMishiPlayerController::ReturnToMishiMenu()
+{
+	CancelPhoto();
+	AMishiMenuController::OpenMenu(this);
 }
 
 void AMishiPlayerController::BeginPlay()
@@ -595,19 +612,31 @@ void AMishiPlayerController::BeginStill(const FShot& S)
 
 void AMishiPlayerController::PathTraceOn(int32 Samples, float Ev)
 {
+	// Keep each variable's value and priority underneath a temporary override.
+	// Explicit console commands have even higher priority, so save those separately.
+	PathTraceTag = FName(*FString::Printf(TEXT("MishiPathTrace_%u"), GetUniqueID()));
+	auto Override = [this](const TCHAR* Name, auto Value)
+	{
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			if ((Var->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole)
+			{
+				SavedConsoleOverrides.Add(Name, Var->GetString());
+				Var->Set(Value, ECVF_SetByConsole);
+			}
+			else
+				Var->Set(Value, ECVF_SetByTemp, PathTraceTag);
+		}
+	};
 	// the path tracer adds one sample a frame to a picture that must not change meanwhile; then its denoiser runs once
-	ConsoleCommand(FString::Printf(TEXT("r.PathTracing.SamplesPerPixel %d"), Samples));
-	ConsoleCommand(TEXT("r.PathTracing.ProgressDisplay 0"));
-	ConsoleCommand(FString::Printf(TEXT("r.ExposureOffset %.3f"), Ev));
-	ConsoleCommand(TEXT("ShowFlag.PathTracing 1"));
+	Override(TEXT("r.PathTracing.SamplesPerPixel"), Samples);
+	Override(TEXT("r.PathTracing.ProgressDisplay"), 0);
+	Override(TEXT("r.ExposureOffset"), Ev);
+	Override(TEXT("ShowFlag.PathTracing"), 1);
 	// The ray tracing pipeline is built in the background by default, a black stand-in material drawn meanwhile: the first
 	// samples of the first picture would be black where its shaders were not ready yet (README "光追管线默认在后台编译"; the
 	// shot runs pass -dpcvars=...=0, the game does not).  For the picture it is built in full: the first photo may wait.
-	if (IConsoleVariable* Blocking = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.NonBlockingPipelineCreation")))
-	{
-		StillNonBlocking = Blocking->GetInt();
-		Blocking->Set(0, ECVF_SetByCode);
-	}
+	Override(TEXT("r.RayTracing.NonBlockingPipelineCreation"), 0);
 	// (the skills' effects are not in the ray tracing scene: their lights go out with them)
 	if (AMishiCouple* C = Couple.Get())
 		C->SetFxHidden(true);
@@ -617,17 +646,8 @@ void AMishiPlayerController::PathTraceOn(int32 Samples, float Ev)
 	// down again.  Two things only: a path-traced still is rendered whole, whatever share of the picture DLSS was
 	// rendering; and the plugin throws a network away that has been idle for 3 frames, which would be the same setting
 	// up and tearing down between every two stills - for the still it keeps it.
-	if (IConsoleVariable* Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
-	{
-		StillPercent = Percent->GetFloat();
-		if (StillPercent != 100.f)
-			Percent->Set(100.f, ECVF_SetByCode);
-	}
-	if (IConsoleVariable* Keep = IConsoleManager::Get().FindConsoleVariable(TEXT("r.NGX.FramesUntilFeatureDestruction")))
-	{
-		StillKeep = Keep->GetInt();
-		Keep->Set(1000000, ECVF_SetByCode);
-	}
+	Override(TEXT("r.ScreenPercentage"), 100.f);
+	Override(TEXT("r.NGX.FramesUntilFeatureDestruction"), 1000000);
 	bPathTracing = true;
 }
 
@@ -635,24 +655,13 @@ void AMishiPlayerController::PathTraceOff()
 {
 	if (!bPathTracing)
 		return;
-	ConsoleCommand(TEXT("ShowFlag.PathTracing 0"));
-	ConsoleCommand(TEXT("r.ExposureOffset 0"));
-	ConsoleCommand(TEXT("r.PathTracing.SamplesPerPixel -1"));
-	ConsoleCommand(TEXT("r.PathTracing.ProgressDisplay 1"));
+	IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PathTraceTag, ECVF_SetByTemp);
+	for (const auto& Pair : SavedConsoleOverrides)
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(*Pair.Key))
+			Var->Set(*Pair.Value, ECVF_SetByConsole);
+	SavedConsoleOverrides.Reset();
 	if (AMishiCouple* C = Couple.Get())
 		C->SetFxHidden(false);
-	if (StillPercent > 0.f && StillPercent != 100.f)
-		if (IConsoleVariable* Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
-			Percent->Set(StillPercent, ECVF_SetByCode);
-	if (StillKeep >= 0)
-		if (IConsoleVariable* Keep = IConsoleManager::Get().FindConsoleVariable(TEXT("r.NGX.FramesUntilFeatureDestruction")))
-			Keep->Set(StillKeep, ECVF_SetByCode);
-	if (StillNonBlocking >= 0)
-		if (IConsoleVariable* Blocking = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.NonBlockingPipelineCreation")))
-			Blocking->Set(StillNonBlocking, ECVF_SetByCode);
-	StillNonBlocking = -1;
-	StillPercent = 0.f;
-	StillKeep = -1;
 	bPathTracing = false;
 }
 
@@ -676,6 +685,8 @@ void AMishiPlayerController::TakePhoto(int32 Samples)
 	const FString Scene = UWorld::RemovePIEPrefix(World->GetMapName());
 	PhotoFile = FPaths::ConvertRelativePathToFull(Dir / FString::Printf(TEXT("%s_%s.png"), *Scene, *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))));
 	PhotoSamples = FMath::Clamp(Samples, 16, 16384);
+	if (Hud.IsValid())
+		Hud->CloseOutfits();
 	HoldScene(true);
 	// (in a room the path tracer's haze takes light away on the way that the raster fog does not: the stills' +0.3 stop)
 	PathTraceOn(PhotoSamples, C->Slice().Kind == TEXT("showcase") ? 0.f : 0.3f);
@@ -710,6 +721,8 @@ void AMishiPlayerController::CancelPhoto()
 {
 	if (PhotoStage == 0)
 		return;
+	if (PhotoStage == 2 && FScreenshotRequest::IsScreenshotRequested() && FPaths::IsSamePath(FScreenshotRequest::GetFilename(), PhotoFile))
+		FScreenshotRequest::Reset();
 	PathTraceOff();
 	HoldScene(false);
 	PhotoStage = 0;
@@ -792,6 +805,10 @@ void AMishiPlayerController::WriteTimeline() const
 
 void AMishiPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	// Level travel and shutdown can interrupt either an interactive photo or a held shot.
+	CancelPhoto();
+	if (StillStage != 0)
+		EndStill();
 	if (SoundHandle.IsValid() && Couple.IsValid())
 		Couple->OnSound.Remove(SoundHandle);
 	SoundHandle.Reset();
@@ -1218,7 +1235,7 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 				C->GoPhase(I);
 			}
 		if (WasInputKeyJustPressed(EKeys::SpaceBar)) C->bAuto = !C->bAuto;
-		if (WasInputKeyJustPressed(EKeys::V)) C->VoiceLanguage = (C->VoiceLanguage + 1) % 3;
+		if (WasInputKeyJustPressed(EKeys::V)) C->SetVoiceLanguage((C->VoiceLanguage + 1) % 3);
 		if (WasInputKeyJustPressed(EKeys::Y)) C->bHitFx = !C->bHitFx;          // the hits' weight: stop, blow, ghosts (12-20)
 		if (WasInputKeyJustPressed(EKeys::M)) C->SetShowHim(!C->bShowHim);                                 // him: there / hidden
 		if (WasInputKeyJustPressed(EKeys::K) && C->bShowHim) C->SetHisStyle(1 - C->HisShownStyle);         // his skin / the game's silhouette
@@ -1238,5 +1255,5 @@ void AMishiPlayerController::PlayerTick(float DeltaTime)
 	if (WasInputKeyJustPressed(EKeys::P)) TakePhoto();                         // a path-traced photo -> Pictures/Mishi
 	// back to the menu, where the build has one (the packaged game: Tools/package.ps1)
 	if (WasInputKeyJustPressed(EKeys::Escape) && !(Hud.IsValid() && Hud->CloseOutfits()))
-		AMishiMenuController::OpenMenu(this);
+		ReturnToMishiMenu();
 }

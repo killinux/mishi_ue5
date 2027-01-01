@@ -227,7 +227,8 @@ private:
 public:
 	/** The player's field of view, vertical degrees (user 12-06: "镜头的视野太窄了" - the game's own is 25, a long lens);
 	 *  0: the game's.  A skill's own camera keeps its own. */
-	float UserFov = 45.f;
+	static constexpr float DefaultUserFov = 45.f;
+	float UserFov = DefaultUserFov;
 	void FovBy(float Degrees) { UserFov = FMath::Clamp(GetShownFov() + Degrees, 15.f, 90.f); }
 	void CycleFov();
 	float GetShownFov() const { return UserFov > 0.f ? UserFov : Rig.Fov; }

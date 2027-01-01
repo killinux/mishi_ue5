@@ -14,6 +14,14 @@ SRC = os.path.join(ROOT, "Import", "m02_s01")
 DST = os.path.join(ROOT, "Import", "fiona_s01")
 
 
+def outfits(include_alternate):
+    """Keep the stage template's wardrobe out of Fiona's scene."""
+    result = [{"label": "白色荷叶短裙", "mesh": "", "nude": False}]
+    if include_alternate:
+        result.append({"label": "无", "mesh": "/Game/Mishi/wardrobe_fiona_nude/Female/female.female", "nude": True})
+    return result
+
+
 def load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -229,6 +237,7 @@ def main():
 
     s.update({
         "posture": "fiona_s01", "title": "菲欧娜 · 白色荷叶短裙（PCF_005）", "outfit": "fiona", "scene": "fiona", "room": "s01",
+        "outfits": outfits(os.path.isfile(os.path.join(ROOT, "Content", "Mishi", "wardrobe_fiona_nude", "Female", "female.uasset"))),
         "female": {"fbx": "female.fbx", "root": "PCF_005_rig", "ok": True,
                    "offset": {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}, "character": "fiona"},
         "effects": "Import/fiona_s01/fx" if os.path.isfile(os.path.join(DST, "fx", "fx_index.json")) else None, "aura": None, "cues": cues(), "shape_tracks": {}, "voices": [], "lines": [], "sfx": [],

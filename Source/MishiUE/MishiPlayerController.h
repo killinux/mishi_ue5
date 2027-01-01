@@ -42,6 +42,10 @@ public:
 	/** Toggle the outfit list (key I). */
 	UFUNCTION(Exec)
 	void MishiWardrobe();
+	/** Select the voice track (0 off, 1 Japanese, 2 English). */
+	UFUNCTION(Exec)
+	void MishiVoice(int32 Language);
+	void ReturnToMishiMenu();
 	void ToggleHud();
 	/** "Only the people" (user 11-29: "加一个隐藏场景只看人的按钮"; key O): the stage or room is hidden - its meshes and its
 	    haze - and a studio backdrop stands behind them, a grey that gets lighter upwards and looks the same in every scene's
@@ -141,7 +145,8 @@ private:
 	void TickPhoto();
 	void CancelPhoto();
 	bool bPathTracing = false;
-	int32 StillNonBlocking = -1;                    // (r.RayTracing.NonBlockingPipelineCreation put aside while it traces)
+	FName PathTraceTag;
+	TMap<FString, FString> SavedConsoleOverrides;
 	/** The path tracer on, for a still of a shot list or a photo: its samples a pixel, stops of exposure added. */
 	void PathTraceOn(int32 Samples, float Ev);
 	void PathTraceOff();
@@ -246,8 +251,6 @@ private:
 	int32 StillStage = 0;                 // 0 none, 1 the scene is held for a still, 2 its picture is taken
 	int32 StillFrames = 0;                // frames left until the picture
 	bool bStillPathTraced = false;
-	float StillPercent = 0.f;               // what a path-traced still put aside: the share of the picture rendered,
-	int32 StillKeep = -1;                   // and how soon the DLSS plugin throws an idle network away
 	int32 StillSeries = 0;                  // frames of a held pose still to be saved
 	TArray<FShotTime> ShotTimes;
 	double ShotRealStart = 0.0;

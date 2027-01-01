@@ -1,15 +1,30 @@
 """Regression tests for skin colour gains with missing reference samples."""
 from pathlib import Path
+import json
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skin_transfer"))
 from tone import extend_factors
+import tone_all
 
 
 class ToneTests(unittest.TestCase):
+    def test_materials_only_wardrobe_still_has_a_wearer(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(tone_all, "ROOT", temp):
+            for name in ("wardrobe_g06", "g_eros06_10"):
+                folder = Path(temp, "Import", name)
+                folder.mkdir(parents=True)
+                (folder / "female.fbx").touch()
+                (folder / "materials.json").write_text("{}", encoding="utf-8")
+                report = {"steps": {"materials": {"from_game": ["pc_g06_hd_skin"]}}}
+                (folder / "ue_import_report.json").write_text(json.dumps(report), encoding="utf-8")
+            self.assertEqual(tone_all.worn(), {"pc_g06_hd_skin": ["wardrobe_g06"]})
+
     def test_isolated_head_uses_typical_skin_gain(self):
         domain = np.zeros((32, 80), bool)
         domain[:, :24] = True

@@ -170,6 +170,7 @@ void AMishiCameraPawn::ResetView()
 	Yaw = Rig.XAxis;
 	Y = Rig.YAxis;
 	Zoom = Rig.Zoom;
+	UserFov = DefaultUserFov;
 	PanU = FVector::ZeroVector;
 }
 
@@ -535,7 +536,11 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	// the picture's up: along the sphere, the way the elevation grows - the anchor's up wherever the camera is beside her, and
 	// on over the pole without the picture flipping round (the anchor's up would turn it over at once there)
 	const double Elev = FMath::Atan2(double(O.X), double(O.Y));
-	FVector Up = C->UnityDirToWorld(Rot.RotateVector(FVector(0, FMath::Cos(Elev), FMath::Sin(Elev))));
+	// Use this same continuous orbit frame for panning. Crossing a pole must neither
+	// reverse both axes nor make the horizontal axis vanish at the pole itself.
+	RightU = YawQ.RotateVector(FVector(1, 0, 0));
+	UpU = YawQ.RotateVector(FVector(0, FMath::Cos(Elev), FMath::Sin(Elev)));
+	FVector Up = C->UnityDirToWorld(Anchor.Rot.RotateVector(UpU));
 	// a showcase: the orbit goes with her hips - a skill carries her metres across the stage - but not with her swaying on the spot
 	const USkeletalMeshComponent* Her = C->GetHer();
 	if (bFollow && !bClose && !bTargetOverride && !bPoseOverride && Her && Her->GetBoneIndex(FollowBone) != INDEX_NONE)
@@ -606,13 +611,6 @@ void AMishiCameraPawn::UpdatePose(float DeltaSeconds)
 	UpdatePulse(DeltaSeconds);
 	UpdateSeeThrough(DeltaSeconds, Pos);
 	LastDistance = float((Target - Pos).Size());
-	// the camera's right and up back in anchor space, for panning in the screen plane
-	const FVector ForwardU = (TargetU - PosU).GetSafeNormal();
-	const FVector AnchorUp = Anchor.Rot.RotateVector(FVector(0, 1, 0));
-	FVector R = FVector::CrossProduct(AnchorUp, ForwardU).GetSafeNormal();       // Unity is left-handed: up x forward = right
-	FVector U = FVector::CrossProduct(ForwardU, R).GetSafeNormal();
-	RightU = Anchor.Rot.Inverse().RotateVector(R);
-	UpU = Anchor.Rot.Inverse().RotateVector(U);
 	// Unity's field of view is vertical, Unreal's horizontal
 	if (const UWorld* W = GetWorld())
 		if (const UGameViewportClient* V = W->GetGameViewport())

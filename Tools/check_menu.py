@@ -53,6 +53,10 @@ def check(menu, entries, images):
                 outfits = max(outfits, source["outfits"])
                 if source["kind"] != kind or make_menu.NAMES.get(source["letter"], source["letter"]) != name:
                     errors.append(sl + ": wrong character or scene type")
+                for mesh in source.get("outfit_meshes", []):
+                    prefix = "/Game/Mishi/wardrobe_"
+                    if mesh.startswith(prefix) and not mesh.startswith(prefix + source["letter"]):
+                        errors.append("%s: outfit belongs to another character: %s" % (sl, mesh))
                 for key, value in make_menu.menu_item(source).items():
                     if item.get(key) != value:
                         errors.append("%s: %s should be %s" % (sl, key, value))

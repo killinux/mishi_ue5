@@ -93,12 +93,20 @@ def worn():
             continue
         # (12-27: a slice exported and not imported yet counts too - its materials.json says what her body wears - so that a
         # new character's maps are there when her first room is imported, not one import later)
-        r = json.load(open(rep, encoding="utf-8")) if os.path.isfile(rep) else {}
-        names = set(r.get("steps", {}).get("female", {}).get("materials", []) or [])
+        steps = {}
+        if os.path.isfile(rep):
+            with open(rep, encoding="utf-8") as source:
+                steps = json.load(source).get("steps", {})
+        names = set(steps.get("female", {}).get("materials", []) or [])
+        # A materials-only reimport replaces the old report. Wardrobe slices
+        # contain only her mesh, so their material list also identifies the wearer.
+        if sl.startswith("wardrobe_"):
+            names.update(steps.get("materials", {}).get("from_game") or [])
         # (a main slice's last import may not have had the bodies' step: its materials.json says what her body wears)
         mj = os.path.join(d, "materials.json")
         if os.path.isfile(mj):
-            names |= {k for k, v in json.load(open(mj, encoding="utf-8")).items() if isinstance(v, dict) and v.get("used_by") == "female"}
+            with open(mj, encoding="utf-8") as source:
+                names.update(k for k, v in json.load(source).items() if isinstance(v, dict) and v.get("used_by") == "female")
         for n in names:
             use.setdefault(n, []).append(sl)
     for n in use:
@@ -232,7 +240,7 @@ def main():
         if a.preview:
             cmd += ["--preview", a.preview]
         run(cmd, "tone")
-    if os.path.isfile(os.path.join(SKIN, m + "_hm_t.png")):
+    if not a.dry and (not only or m in only) and os.path.isfile(os.path.join(SKIN, m + "_hm_t.png")):
         for other in MALE["also"]:
             shutil.copy2(os.path.join(SKIN, m + "_hm_t.png"), os.path.join(SKIN, other + "_hm_t.png"))
 
@@ -240,6 +248,8 @@ def main():
     for folder in sorted(glob.glob(os.path.join(SKIN, "on_*"))):
         for nmap in glob.glob(os.path.join(folder, "*_hm_n.png")):
             name = os.path.basename(nmap)[:-len("_hm_n.png")]
+            if only and name not in only:
+                continue
             src, dst = os.path.join(SKIN, name + "_hm_t.png"), os.path.join(folder, name + "_hm_t.png")
             if os.path.isfile(src) and (a.force or not os.path.isfile(dst)) and not a.dry:
                 shutil.copy2(src, dst)
