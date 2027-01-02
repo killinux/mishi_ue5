@@ -1,6 +1,7 @@
 """Exercise the packaged Development game without rendering or playing audio.
 
     python Tools/check_playback.py [--exe path/to/MishiUE.exe] [--scene c_eros01_10]
+    python Tools/check_playback.py --rooms-of Rana
 
 The short menu smoke test cannot detect a broken successor after a long one-shot.
 Run all phases, check which voice files were selected and load every alternate mesh.
@@ -15,6 +16,7 @@ import sys
 import threading
 
 import check_menu
+import import_character
 import make_menu
 
 
@@ -89,15 +91,26 @@ def run(exe, output, level):
     return validate(scene, level, log.read_text(encoding="utf-8", errors="replace"))
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, default=check_menu.EXE)
-    parser.add_argument("--scene", action="append")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--scene", action="append")
+    selection.add_argument("--rooms-of", metavar="CHARACTER", help="check only imported rooms for one character (奥莉拉娜, Rana, f)")
     parser.add_argument("--jobs", type=int, default=2)
-    args = parser.parse_args()
-    exe = args.exe.resolve(strict=True)
-    output = check_menu.ROOT / "_work" / "check_playback"
-    levels = [entry["slice"] for entry in make_menu.slices()]
+    args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs requires a positive worker count")
+    entries = make_menu.slices()
+    if args.rooms_of is not None:
+        try:
+            letter = import_character.resolve(args.rooms_of)
+        except ValueError:
+            parser.error("unknown character: " + args.rooms_of + " (see Tools/import_character.py --list)")
+        entries = [e for e in entries if e["kind"] == "eros" and e["letter"] == letter]
+        if not entries:
+            parser.error("no imported rooms for " + args.rooms_of)
+    levels = [entry["slice"] for entry in entries]
     if args.scene:
         unknown = sorted(set(args.scene) - set(levels))
         if unknown:
@@ -105,6 +118,8 @@ def main():
         levels = list(dict.fromkeys(args.scene))
     if not levels:
         parser.error("no imported levels")
+    exe = args.exe.resolve(strict=True)
+    output = check_menu.ROOT / "_work" / "check_playback"
     failed = 0
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         results = pool.map(lambda level: run(exe, output, level), levels)

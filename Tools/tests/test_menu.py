@@ -17,6 +17,31 @@ def room(letter, number, pid="", scene=None):
 
 
 class MenuTests(unittest.TestCase):
+    def test_embedded_json_matches_editor_and_loose_cooked_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            sources, maps = base / "Import", base / "Maps"
+            maps.mkdir()
+            (sources / "_menu").mkdir(parents=True)
+            (sources / "demo").mkdir()
+            menu_text = '{"title":"蜜室"}'
+            scene_text = '{\n"room":"10"\n}'
+            (sources / "_menu/menu.json").write_text(menu_text, encoding="utf-8")
+            (sources / "demo/slice.json").write_bytes(scene_text.replace("\n", "\r\n").encode())
+            (maps / "Menu.umap").write_bytes(b"header" + menu_text.encode("utf-16le") + b"\x00\x00")
+            entries = [{"slice": "demo"}]
+            level, export = maps / "demo.umap", maps / "demo.uexp"
+            export.write_bytes(b"header" + scene_text.encode())
+            # A stale .uexp on its own is not a loadable package.
+            self.assertIn("missing", check_menu.check_embedded(entries, sources, maps)[0])
+            level.write_bytes(b"header")
+            self.assertEqual(check_menu.check_embedded(entries, sources, maps), [])
+            export.write_bytes(b'{"room":"07"}')
+            self.assertIn("slice.json", check_menu.check_embedded(entries, sources, maps)[0])
+            level.write_bytes(scene_text.encode())
+            (maps / "Menu.umap").write_bytes(b"old menu")
+            self.assertIn("menu.json", check_menu.check_embedded(entries, sources, maps)[0])
+
     def test_stage_template_cannot_supply_another_characters_wardrobe(self):
         own = fiona_outfits(True)
         self.assertEqual(len(fiona_outfits(False)), 1)
