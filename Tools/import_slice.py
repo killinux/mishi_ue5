@@ -404,7 +404,7 @@ def anim_options(skeleton):
     return o
 
 
-def step_body(who, fbx_name, clips):
+def step_body(who, fbx_name, clips, *, mesh_only=False):
     t0 = time.time()
     folder = "%s/%s" % (DST, who.capitalize())
     stem = os.path.splitext(fbx_name)[0]
@@ -439,14 +439,14 @@ def step_body(who, fbx_name, clips):
         # the motion: from the per-frame tracks Unity sampled, not from the FBX takes (their translations read as zero);
         # a body that never was in Unity (12-05: Vindictus' Fiona, Tools/fiona_build.py) brings one FBX per clip instead
         fbx_dir = os.path.join(SRC, "anims")
-        if not os.path.isfile(os.path.join(SRC, who + "_anim.json")) and not os.path.isdir(fbx_dir):
+        if mesh_only or (not os.path.isfile(os.path.join(SRC, who + "_anim.json")) and not os.path.isdir(fbx_dir)):
             anims = []          # (a body alone - a wardrobe outfit, Tools/make_wardrobe.py: her clips move it)
         elif not os.path.isfile(os.path.join(SRC, who + "_anim.json")) and os.path.isdir(fbx_dir):
             anims = fbx_clips(who, fbx_dir, skeleton, anim_folder)
         else:
             anims = mishi_anim.build(who, os.path.join(SRC, who + "_anim"), skeleton, mesh, anim_folder, FORCE, warn)
         keep = {a.get_name() for a in anims}
-        for a in list_assets(anim_folder, unreal.AnimSequence):
+        for a in ([] if mesh_only else list_assets(anim_folder, unreal.AnimSequence)):
             if a.get_name() not in keep:
                 eal.delete_asset(a.get_path_name())
         got = {a.get_name(): round(a.get_play_length(), 3) for a in anims}
@@ -531,9 +531,9 @@ def step_room():
     return meshes, check
 
 
-def load_room():
-    meshes = {m.get_name(): m for m in list_assets(DST + "/Room", unreal.StaticMesh)}
-    check = list_assets(DST + "/RoomCheck", unreal.StaticMesh)
+def load_room(folder=DST):
+    meshes = {m.get_name(): m for m in list_assets(folder + "/Room", unreal.StaticMesh)}
+    check = list_assets(folder + "/RoomCheck", unreal.StaticMesh)
     return meshes, (check[0] if check else None)
 
 
@@ -584,7 +584,8 @@ def step_materials(slice_data, room_materials, her, him):
     t0 = time.time()
     defaults = default_textures()
     masters = mishi_materials.build_masters(defaults, force=FORCE and "materials" in STEPS and len(STEPS) == 1)
-    game = game_materials(slice_data)
+    # A visit uses its own opaque clothing layers. Never replace those slots from the character cache.
+    game = {} if slice_data.get("kind") == "study" else game_materials(slice_data)
     # what a unit of each material's UV covers on its body, in centimetres: a tiled detail map is sized by it
     uv_cm = {}
     toy_uv_cm = None                  # (her toy's, under his stand-in's name in her file: his own body's replaces it below)
@@ -806,7 +807,9 @@ def main():
     slice_data = json.loads(slice_text)
     with open(os.path.join(SRC, "materials.json"), encoding="utf-8") as f:
         materials = json.load(f)
-    with open(os.path.join(SRC, "room_instances.json"), encoding="utf-8") as f:
+    study = slice_data.get("kind") == "study"
+    room_src = os.path.join(PROJECT, "Import", "g_eros24_10") if study else SRC
+    with open(os.path.join(room_src, "room_instances.json"), encoding="utf-8") as f:
         placements = json.load(f)["placements"]
     log("slice %s: %s, %d parts, %d placements, %d materials; steps %s%s" % (
         SLICE, slice_data.get("title"), len(slice_data["parts"]), len(placements), len(materials), ",".join(STEPS), " (force)" if FORCE else ""))
@@ -814,19 +817,34 @@ def main():
     # a stage alone (kind "stage", Import/stage_<id>: make_showcase.py --stage): its room, materials and a level of its own -
     # no bodies, sounds or effects (mishi_look.build_stage_level)
     stage = slice_data.get("kind") == "stage"
-    sounds = [] if stage else step_audio(slice_data) if "audio" in STEPS else load_sounds()
+    sounds = [] if stage or study else step_audio(slice_data) if "audio" in STEPS else load_sounds()
     clips_f = sorted({p["female_clip"] for p in slice_data["parts"] if p.get("female_clip")})
     clips_m = sorted({p["male_clip"] for p in slice_data["parts"] if p.get("male_clip")})
-    has_him = bool((slice_data.get("male") or {}).get("ok", True)) and os.path.isfile(os.path.join(SRC, "male.fbx"))
+    has_him = not study and bool((slice_data.get("male") or {}).get("ok", True)) and os.path.isfile(os.path.join(SRC, "male.fbx"))
     if stage:
         her, her_anims, him, his_anims = None, [], None, []
     elif "bodies" in STEPS:
-        her, her_anims = step_body("female", "female.fbx", clips_f)
+        her, her_anims = step_body("female", "female.fbx", [] if study else clips_f, mesh_only=study)
         him, his_anims = step_body("male", "male.fbx", clips_m) if has_him else (None, [])
     else:
         her, her_anims = load_body("female")
         him, his_anims = load_body("male") if has_him else (None, [])
-    meshes, check_mesh = step_room() if "room" in STEPS else load_room()
+    if study:
+        import study_gestures
+        if her is None:
+            raise RuntimeError("No dressed mesh for " + SLICE)
+        her_anims = study_gestures.build(her, DST + "/Gestures", slice_data["gesture_variant"])
+        actual = {a.get_name(): round(a.get_play_length(), 3) for a in her_anims}
+        if set(actual) != {"female_" + c for c in clips_f}:
+            raise ValueError("Study gestures do not match the scene definition")
+        report["steps"].setdefault("female", {})["anims"] = actual
+        # Share the library's scenery only. Never load its level or change its static mesh assignments.
+        library = "/Game/Mishi/g_eros24_10"
+        meshes, check_mesh = load_room(library)
+        if not meshes or not check_mesh:
+            raise RuntimeError("Import the study scenery first")
+    else:
+        meshes, check_mesh = step_room() if "room" in STEPS else load_room()
 
     instances, masters = {}, {}
     if "materials" in STEPS or "textures" in STEPS or "level" in STEPS:
@@ -836,14 +854,18 @@ def main():
         if him is not None:
             assign_skeletal(him, instances)
         room_missing = set()
-        for m in meshes.values():
+        if study:
+            by_name = {mi.get_name(): mi for mi in list_assets(library + "/Materials", unreal.MaterialInstanceConstant)}
+            for name in {n for p in placements for n in p["materials"] if n}:
+                instances[name] = by_name["MI_" + mishi_materials.safe_name(name)]
+        for m in (() if study else meshes.values()):
             room_missing.update(assign_static(m, instances))
         if room_missing:
             warn("room slots without a material: %s" % sorted(room_missing)[:10])
 
     # the skills' effects: their materials (the level hands them to the couple)
     fx_materials = []
-    if stage:
+    if stage or study:
         pass
     elif "effects" in STEPS:
         fx_materials = mishi_fx.step(SRC, DST, default_textures(), import_textures, warn, force=FORCE and len(STEPS) == 1)

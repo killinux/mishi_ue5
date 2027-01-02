@@ -1023,7 +1023,8 @@ def classify(name, d):
     if "silhouette" in low or shader.endswith("/Unlit"):
         return "flat"
     # a character's outfit or weapon (the game's Pinkcore character shader with its mask map), not a room's surface
-    if d.get("source", "").startswith("game") and ("PINKCORE_MGA" in d.get("keywords", []) or low.startswith("wp_")):
+    if shader == "Mishi/StudyOutfit" or (d.get("source", "").startswith("game") and (
+            "PINKCORE_MGA" in d.get("keywords", []) or low.startswith("wp_"))):
         return "armor"
     if d.get("transparent", fl.get("_Surface", 0) > 0.5):
         return "glass"

@@ -61,6 +61,10 @@ def catalog(generated, letter, entries):
             continue
         name, pid = entry["slice"], entry["posture_id"]
         if pid not in records:
+            # A standalone study (e.g. study_m04) can be in the menu without a Unity source row.
+            # Keep the catalog faithful to the source, even when its outfit code matches another row.
+            if entry.get("study"):
+                continue
             raise ValueError(f"{name} 的标识 {pid!r} 在角色数据中不存在")
         records[pid]["Slices"].append(name)
         path = ROOT / "Content/Mishi/Maps" / (name + ".umap")

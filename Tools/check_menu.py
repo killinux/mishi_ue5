@@ -125,7 +125,9 @@ def load_level(exe, name, log_dir, controls=None):
     if ": Error:" in text or "Fatal error:" in text:
         return "engine error"
     if controls:
-        if ("LogMishi: room MegaLights: on" in text) != (controls["kind"] == "eros"):
+        # Study maps share the room menu, but only the original room camera enables the override.
+        expect_lights = controls["kind"] == "eros" and not controls.get("study")
+        if ("LogMishi: room MegaLights: on" in text) != expect_lights:
             return "room lighting override mismatch"
         n = controls["outfits"]
         actual = [line.split("LogMishi: wardrobe: ", 1)[1].strip() for line in text.splitlines() if "LogMishi: wardrobe: " in line]

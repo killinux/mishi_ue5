@@ -65,6 +65,27 @@ class CharacterImportTests(unittest.TestCase):
         self.assertEqual(row["Slices"], ["j_eros01_07", "j_eros01_10"])
         self.assertEqual(row["Maps"], ["/Game/Mishi/Maps/j_eros01_10"])
 
+    def test_only_unmatched_studies_are_skipped_in_unity_catalog(self):
+        self.source("m04", "suit_Amano_posture_8", "eros08")
+        maps = self.root / "Content/Mishi/Maps"
+        maps.mkdir(parents=True)
+        for outfit, posture in [("m04", 1), ("m08", 8)]:
+            name = "study_" + outfit
+            folder = self.root / "Import" / name
+            folder.mkdir()
+            data = dict(kind="study", study_letter="m", female=dict(character=outfit),
+                        posture=f"suit_Amano_posture_{posture}")
+            (folder / "slice.json").write_text(json.dumps(data), encoding="utf-8")
+            (maps / (name + ".umap")).write_bytes(b"saved")
+        entries = cli.make_menu.slices()
+        self.assertEqual([e["slice"] for e in entries], ["study_m04", "study_m08"])
+        row, = cli.catalog(self.generated, "m", entries)
+        self.assertEqual(row["Name"], "suit_Amano_posture_8")
+        self.assertEqual(row["Slices"], ["study_m08"])
+        self.assertEqual(row["Maps"], ["/Game/Mishi/Maps/study_m08"])
+        with self.assertRaisesRegex(ValueError, "suit_Amano_posture_1"):
+            cli.catalog(self.generated, "m", [dict(entries[0], study=False, slice="m_eros01_10")])
+
     def test_duplicate_and_wrong_owner_fail_before_launch(self):
         self.source("f01", "suit_Rana_posture_1")
         self.source("f02", "suit_Rana_posture_1")

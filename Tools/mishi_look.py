@@ -154,6 +154,9 @@ def use_look(slice_data, style=None):
     for k, v in room.get("x", {}).items():
         LOOK[k] = LOOK[k] * v
     LOOK.update(room.get("set", {}))
+    if slice_data.get("kind") == "study":
+        # The visitor faces away from the library's windows.
+        LOOK.update(camera_fill=1.12, camera_fill_angle=32.0)
 
 
 eal = unreal.EditorAssetLibrary
@@ -214,6 +217,10 @@ def open_level(map_path):
             les.load_level(map_path)
         else:
             les.new_level(map_path, False)
+        # A failed level switch leaves the previous world active. Never clear that world.
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        if not world or world.get_path_name().split(".")[0] != map_path:
+            raise RuntimeError("Could not open level " + map_path)
     for a in eas.get_all_level_actors():
         folder = str(a.get_folder_path())
         if folder.startswith("Mishi"):
@@ -842,6 +849,7 @@ def build_level(map_path, slice_name, slice_text, slice_data, placements, meshes
         warn("world settings: %s" % e)
     room_actors = [a for a in eas.get_all_level_actors() if str(a.get_folder_path()) == "Mishi/Room"]
     check = space_check(check_mesh, room_actors, warn)
-    les.save_current_level()
+    if not les.save_current_level():
+        raise RuntimeError("Could not save level " + map_path)
     log("level %s: %d placements, %d lights, style %s" % (map_path, placed, lights, LOOK.get("style")))
     return {"map": map_path, "placed": placed, "lights": lights, "couple": couple.get_name() if couple else None, "space_check": check}

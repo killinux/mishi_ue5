@@ -77,6 +77,11 @@ class ToneTests(unittest.TestCase):
         self.assertNotIn("f_fm", tone_all.REDNESS_OWN)
         self.assertNotIn("f_fm", tone_all.FACE_REDNESS_OWN)
 
+    def test_erin_porcelain_skin_targets(self):
+        self.assertEqual(tone_all.NUDE["d"], "pc_d01_nk_body")
+        self.assertEqual(tone_all.REDNESS_OWN["d"], 0.0)
+        self.assertAlmostEqual(tone_all.FACE_REDNESS_OWN["d"], 0.75)
+
 
 if __name__ == "__main__":
     unittest.main()

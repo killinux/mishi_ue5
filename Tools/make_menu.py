@@ -1,19 +1,21 @@
 """The menu's list and pictures (user 11-29: "把这个游戏做成exe吧，做个类似ROE的选人的页面，选了人之后可以去密室，也可以展示战斗场面").
 
-    python Tools/make_menu.py [--reshoot]          -> Import/_menu/menu.json + Import/_menu/images/*.png (local: they show the game's
-                                                     characters, as the scenes do)
+    python Tools/make_menu.py [--reshoot | --reuse-stills-only]  -> Import/_menu/menu.json + Import/_menu/images/*.png
+
+--reuse-stills-only uses existing menu pictures or local stills and never starts Unreal. New study rooms use their
+own menu_room.png and menu_face.png. Missing required pictures stop the update before any menu files are replaced.
 
 Every imported slice (Import/<slice>/slice.json with its level Content/Mishi/Maps/<slice>.umap) is an entry of its character:
-a showcase slice one of her battles, an eros slice one of her rooms.  The pictures are stills of our own scenes (Tools/ue.ps1
+a showcase slice one of her battles, an eros or study slice one of her rooms.  The pictures are stills of our own scenes (Tools/ue.ps1
 stills, offscreen; shot once, kept in out/stills/<slice>_menu - --reshoot takes them again): a showcase in her showcase pose,
 full length, and her face (the character's card: her first battle's); a room as its camera opens on it.  Tools/import_menu.py
 brings them into the menu's level; Tools/package.ps1 runs both and builds the exe.
 """
+import argparse
 import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -117,21 +119,38 @@ ROOM_VIEW = {"j_eros23_10": FRONT, "m_eros05_10": FRONT,
              "f_eros08_10": {"yaw": 90, "y": 0.5, "zoom": 0.85},
              "f_eros19_10": {"yaw": 180, "y": -1, "zoom": 0.45},
              "f_eros20_10": {"yaw": 90, "y": 0.5, "zoom": 0.85},
-             "ffm_eros01_10": {"yaw": 215, "y": 0.5, "zoom": 1.0}}
+             "ffm_eros01_10": {"yaw": 215, "y": 0.5, "zoom": 1.0},
+             # (01-02, Erin's: 1 opens on the back of her head, 4 6 8 22 on his back -> side/front; 3 far -> closer;
+             #  19 front 3/4 so both toys and her face sit in the centre)
+             "d_eros01_10": SIDE,
+             "d_eros03_10": {"yaw": 0, "y": -1, "zoom": 0.6},
+             "d_eros04_10": {"yaw": 90, "y": 0.5, "zoom": 0.85},
+             "d_eros06_10": FRONT,
+             "d_eros08_10": FRONT,
+             "d_eros19_10": {"yaw": 180, "y": 0.5, "zoom": 0.85},
+             "d_eros22_10": SIDE}
 
 
 # A character with rooms alone (no battle to take her card's face from - 12-27, Misa and Keleira): her face in one of her
 # rooms, the one named here (a posture where nothing covers it); without one her card shows her first room, upright.
 FACE_ROOM = {"c": "c_eros07_10",        # (Misa's posture 7: her face from the front, nobody else in the picture)
              "k": "k_eros03_10",        # (Keleira's posture 3: she is above him, her face alone before the ceiling)
-             "f": "f_eros19_10"}        # (Rana's posture 19: her face from the front, bright and unobstructed)
+             "f": "f_eros19_10",        # (Rana's posture 19: her face from the front, bright and unobstructed)
+             "d": "d_eros03_10",        # (Erin's posture 3: her face from the front, alone and unobstructed)
+             "e": "study_e01", "h": "study_h09",
+             "i": "study_i01", "l": "study_l01", "m": "study_m04"}
 # (the check lists' own view of her face, two seconds into the first part - taken later and held, her head had moved out of
 # the middle and her eyes were shut)
 ROOM_FACE = {"name": "menu_face", "at": 2.0, "seconds": 1.0, "bone": "Bip001-Head", "offset_local": [6, -6, 0], "from": [0.25, -1, 0.5],
              "distance": 52}
+# The dressed models have Blender bone axes. Frame a world-space point just above the head joint.
+STUDY_FACE = {"name": "menu_face", "phase": 0, "seconds": 1.0, "hold": 0.4, "bone": "Bip001-Head",
+              "offset": [0, 0, 8], "zoom": 0.26}
+STUDY_ROOM = {"name": "menu_room", "phase": 1, "seconds": 1.86, "hold": 0.5,
+              "bone": "Bip001-Head", "offset": [0, 0, -17], "zoom": 0.60}
 # where her head is in that still - (x, y) of the picture - and how much of its height the card takes (measured on the two
 # stills with a grid over them, 12-27: both heads stand in the middle, a card of four fifths of the height has them larger)
-FACE_CROP = {"c": (0.52, 0.52, 0.8), "k": (0.52, 0.48, 0.8), "f": (0.50, 0.52, 0.8)}
+FACE_CROP = {"c": (0.52, 0.52, 0.8), "k": (0.52, 0.48, 0.8), "f": (0.50, 0.52, 0.8), "d": (0.50, 0.52, 0.8)}
 
 
 def slices(require_map=True):
@@ -157,13 +176,20 @@ def slices(require_map=True):
         # (an eros slice's posture by the game's own id - suit_Luf_posture_24: the scene names are not the postures' numbers
         # for every character, and the others' slices are named <letter>_eros<NN>_<room>, 12-20)
         posture = re.search(r"_posture_(\d+)$", str(s.get("posture") or ""))
-        out.append({"slice": name, "kind": kind, "letter": cid[0] if re.match(r"^[a-m]\d", cid) else cid,
-                    "title": s.get("title") or name, "outfits": outfits, "posture": int(posture.group(1)) if posture else None,
-                    "posture_id": str(s.get("posture") or ""), "outfit_meshes": [o.get("mesh", "") for o in wardrobe]})
+        entry = {"slice": name, "kind": kind, "letter": cid[0] if re.match(r"^[a-m]\d", cid) else cid,
+                 "title": s.get("title") or name, "outfits": outfits, "posture": int(posture.group(1)) if posture else None,
+                 "posture_id": str(s.get("posture") or ""), "outfit_meshes": [o.get("mesh", "") for o in wardrobe]}
+        if s.get("kind") == "study":
+            # Keep these in the room list, including non-numeric outfit IDs such as d_halloween01.
+            entry.update(study=True, letter=s.get("study_letter") or cid[0],
+                         outfit_verified=s.get("outfit_verified", True))
+        out.append(entry)
     return out
 
 
 def label(e):
+    if e.get("study"):
+        return "书房 · 着装版" + ("" if e.get("outfit_verified", True) else "（服装待核）")
     if e["kind"] == "showcase":
         # "yi na si · ji du nü shen（a08）" -> the outfit's name
         part = e["title"].split("·")[-1]
@@ -187,12 +213,18 @@ def menu_item(e):
             item["suit"] = POSTURE_IDS.get(pid, "")
         else:
             item["suit"] = POSTURE_SUITS.get(e["letter"], {}).get(number, "")
+        if e.get("study") and not item["suit"]:
+            raise ValueError("%s: unknown study outfit for %s" % (e["slice"], pid))
     return item
+
+
+def stills_folder(e):
+    return os.path.join(ROOT, "out", "stills", e["slice"] + "_menu")
 
 
 def shoot(e, reshoot):
     """The slice's menu stills (out/stills/<slice>_menu/*.png), taken when missing."""
-    d = os.path.join(ROOT, "out", "stills", e["slice"] + "_menu")
+    d = stills_folder(e)
     want = ["menu_body", "menu_face"] if e["kind"] == "showcase" else ["menu_room"]
     face_room = e["kind"] != "showcase" and FACE_ROOM.get(e["letter"]) == e["slice"]
     if face_room:
@@ -201,8 +233,10 @@ def shoot(e, reshoot):
         return d
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         shots_list = json.loads(json.dumps(SHOTS[e["kind"]]))
+        if e.get("study"):
+            shots_list[-1] = dict(STUDY_ROOM)
         if face_room:
-            shots_list.append(dict(ROOM_FACE))
+            shots_list.append(dict(STUDY_FACE if e.get("study") else ROOM_FACE))
         for sh in shots_list:
             if sh["name"] == "menu_face" and e["letter"] in FACE_FROM:
                 sh["from"] = FACE_FROM[e["letter"]]
@@ -262,39 +296,55 @@ def suits_of(c):
     return out
 
 
-def main():
-    reshoot = "--reshoot" in sys.argv
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reshoot", action="store_true", help="take all menu stills again")
+    mode.add_argument("--reuse-stills-only", action="store_true", help="use only existing local pictures, never start Unreal")
+    args = parser.parse_args(argv)
     entries = slices()
-    os.makedirs(os.path.join(OUT, "images"), exist_ok=True)
+    image_dir = os.path.join(OUT, "images")
     images, chars = [], {}
+    crops = []
 
-    def add_image(name, im):
-        im.save(os.path.join(OUT, "images", name + ".png"))
+    def add_image(entry, suffix, source, at=None):
+        name = entry["slice"] + "_" + suffix
+        cached = os.path.join(image_dir, name + ".png")
+        if args.reuse_stills_only:
+            # Keep existing cards byte-for-byte. Study previews can be updated with fresh local stills.
+            has_source = os.path.isfile(source) and os.path.getsize(source) > 0
+            has_cached = os.path.isfile(cached) and os.path.getsize(cached) > 0
+            if has_cached and (not entry.get("study") or not has_source):
+                images.append(name)
+                return len(images) - 1
+            if not has_source:
+                raise SystemExit("Missing menu picture: %s (no cached %s)" % (source, cached))
+        size = (640, 360) if suffix == "room" else (600, 800)
+        crops.append((name, source, size, at))
         images.append(name)
         return len(images) - 1
 
     for e in sorted(entries, key=lambda x: (ORDER.find(x["letter"]) if x["letter"] in ORDER else 99, x["kind"] != "showcase", x["slice"])):
-        d = shoot(e, reshoot)
+        d = stills_folder(e) if args.reuse_stills_only else shoot(e, args.reshoot)
         c = chars.setdefault(e["letter"], {"name": NAMES.get(e["letter"], e["letter"]), "image": -1, "outfits": 0, "battles": [], "rooms": []})
         c["outfits"] = max(c["outfits"], e["outfits"])          # (the card says how many she can be put in)
         item = menu_item(e)
         if e["kind"] == "showcase":
             body, face = os.path.join(d, "menu_body.png"), os.path.join(d, "menu_face.png")
-            if os.path.isfile(body):
-                item["image"] = add_image(e["slice"] + "_body", crop(body, 3 / 4, (600, 800)))
-            if c["image"] < 0 and os.path.isfile(face):
-                c["image"] = add_image(e["slice"] + "_face", crop(face, 3 / 4, (600, 800)))
+            if args.reuse_stills_only or os.path.isfile(body):
+                item["image"] = add_image(e, "body", body)
+            if c["image"] < 0 and (args.reuse_stills_only or os.path.isfile(face)):
+                c["image"] = add_image(e, "face", face)
             c["battles"].append(item)
         else:
             room = os.path.join(d, "menu_room.png")
-            if os.path.isfile(room):
-                item["image"] = add_image(e["slice"] + "_room", crop(room, 16 / 9, (640, 360)))
-                # (and upright, as a suit's card shows it: the middle of the room's opening view - the couple)
-                item["tall"] = add_image(e["slice"] + "_roomtall", crop(room, 3 / 4, (600, 800)))
+            if args.reuse_stills_only or os.path.isfile(room):
+                item["image"] = add_image(e, "room", room)
+                item["tall"] = add_image(e, "roomtall", room)
             # (her card's face, when she has no battle: FACE_ROOM)
             face = os.path.join(d, "menu_face.png")
-            if c["image"] < 0 and FACE_ROOM.get(e["letter"]) == e["slice"] and os.path.isfile(face):
-                c["image"] = add_image(e["slice"] + "_face", crop(face, 3 / 4, (600, 800), FACE_CROP.get(e["letter"])))
+            if c["image"] < 0 and FACE_ROOM.get(e["letter"]) == e["slice"] and (args.reuse_stills_only or os.path.isfile(face)):
+                c["image"] = add_image(e, "face", face, FACE_CROP.get(e["letter"]))
             c["rooms"].append(item)
     for c in chars.values():
         # a character with rooms only and no face taken: the first room's picture on her card (upright, as the card is)
@@ -303,8 +353,17 @@ def main():
         c["rooms"].sort(key=lambda r: r.get("posture", 0))
         c["suits"] = suits_of(c)
     menu = {"title": TITLE, "characters": list(chars.values()), "images": images}
-    with open(os.path.join(OUT, "menu.json"), "w", encoding="utf-8") as f:
-        json.dump(menu, f, ensure_ascii=False, indent=1)
+    # Finish all crops first. A corrupt or unreadable still must leave the previous menu intact.
+    os.makedirs(image_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUT) as staging:
+        for name, source, size, at in crops:
+            crop(source, size[0] / size[1], size, at).save(os.path.join(staging, name + ".png"))
+        staged_menu = os.path.join(staging, "menu.json")
+        with open(staged_menu, "w", encoding="utf-8") as f:
+            json.dump(menu, f, ensure_ascii=False, indent=1)
+        for name, *_ in crops:
+            os.replace(os.path.join(staging, name + ".png"), os.path.join(image_dir, name + ".png"))
+        os.replace(staged_menu, os.path.join(OUT, "menu.json"))
     print("menu: %d characters, %d battles, %d rooms, %d pictures -> %s" % (
         len(chars), sum(len(c["battles"]) for c in chars.values()), sum(len(c["rooms"]) for c in chars.values()), len(images),
         os.path.join(OUT, "menu.json")))

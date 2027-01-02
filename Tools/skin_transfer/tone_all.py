@@ -48,7 +48,8 @@ NUDE = {"a": "pc_a01_nk_body", "g": "pc_g01_nk_body", "j": "pc_j_nk_body", "m": 
         "c": "pc_c01_nk_body",           # (12-27 Misa 深月美咲 and Keleira 克拉拉: their rooms' bodies)
         "k": "pc_k_nk_body",
         "f": "pc_f01_nk_body",           # (01-01 Rana 奥莉拉娜: fair cool skin; her FM Baal form has its own darker tanned skin)
-        "f_fm": "pc_f01_fm_nk_body"}
+        "f_fm": "pc_f01_fm_nk_body",
+        "d": "pc_d01_nk_body"}           # (01-02 Erin 艾琳: porcelain-fair skin, L* 84.5 a* 13.8 b* 14.8)
 # how much of her own (lower) redness a character's BODY keeps: Fen's body keeps her lightness and her yellow but not her game
 # skin's paler red - the redness of real skin is the same in every group measured (Xiao 2017), and at a* 7 her body read
 # sallow (user 12-19: "宠溺女神的皮肤再真实一点").  Her FACE keeps her own shift: with it gone too the face took the photo
@@ -59,11 +60,13 @@ NUDE = {"a": "pc_a01_nk_body", "g": "pc_g01_nk_body", "j": "pc_j_nk_body", "m": 
 # Rana 奥莉拉娜 (01-01): fair cool skin (L* 78.6, a* 12.0, b* 11.2, 8.6 under Ines's a*) - half kept would put body at a* 5.2
 # (sallow) and face at 7.2; body keeps none (a* 9.5), face keeps 0.6 (a* 8.9, matching Kart 8.9 / Fen 9.0 / Misa 9.1).
 # Her FM form (魔王巴尔, pc_f01_fm_nk_body: L* 66.1, a* 20.2, b* 17.4) keeps its own tanned shift as f_fm (body 63.2/9.3/16.2).
-REDNESS_OWN = {"h": 0.0, "b": 0.0, "c": 0.0, "f": 0.0}
+# Erin 艾琳 (01-02): porcelain-fair skin (L* 84.5, a* 13.8, b* 14.8, 6.8 under Ines's a*) - half kept would put body at a* 6.1
+# (sallow) and face at 8.1; body keeps none (a* 9.5), face keeps 0.75 (a* 9.0, matching Kart/Rana/Fen/Misa).
+REDNESS_OWN = {"h": 0.0, "b": 0.0, "c": 0.0, "f": 0.0, "d": 0.0}
 # Kart 卡蒂雅 (12-26): an ivory skin in the game - a* 7.8 where the others have 16-21, 12.8 under Ines's.  Half of that kept
 # would put her body at a* 3.1 and her face at 5.1: grey, no living skin.  Her body: as Fen's, none of it.  Her face keeps
 # 0.4 of it - a* 8.9, where Fen's face (9.0) is, the palest face the user has seen and found right.
-FACE_REDNESS_OWN = {"b": 0.4, "f": 0.6}
+FACE_REDNESS_OWN = {"b": 0.4, "f": 0.6, "d": 0.75}
 SKIP = re.compile(r"^(fiona_|pc_common_tooth)")
 FITS = {"eros15_07": "fit_nude.npz", "a08_s01": "fit_a08.npz", "a06_s01": "fit_a06.npz", "wardrobe_g_nude": "fit_g_nude.npz"}
 MALE = {"material": "pc_a00_nk_body", "corr": "corr_male_MaleBody_8192.npz", "uv_cm": 180.8, "also": ["pc_a00_nk_dick"]}
