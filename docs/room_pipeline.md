@@ -1,6 +1,6 @@
 # 蜜室关卡如何从 Unity 进入 UE5 和 Windows 游戏
 
-维护对象为 `mishi_ue5` 与相邻的 `mishi` 工程。本文按 2027-01-01 的工作区核对，UE 仓库基线为 `c9f3491`，Unity 仓库基线为 `2803320`，另含本机新增的角色工具。下文相对命令均从 UE 工程根目录执行。
+维护对象为 `mishi_ue5` 与相邻的 `mishi` 工程。2027-01-02 核对时，UE 内容基线为 `5a1b3ea`，验收工具版本为 `b239e73`，Unity 仓库基线为 `f18541b`。下文相对命令均从 UE 工程根目录执行。
 
 **游戏里点开一间蜜室，最终打开的是一个 UE 地图包。** 要让一间新房间出现在 Windows 版中，需要同时满足三件事。
 
@@ -103,7 +103,7 @@ Unity 文件路径相对于 `../mishi/`，版本由 `ProjectSettings/ProjectVers
 - `import_outfits()` 对已经准备好的着装切片只调用贴图、身体网格和材质步骤。没有创建内容地图，也没有写入菜单。
 - `make_menu.slices()` 默认只收录已有地图的切片，明确排除 `wardrobe` 和 `stage`。战斗展示 `showcase` 另归战斗按钮。
 
-以奥莉拉娜为例，`DT_f` 有 14 条源记录，`wardrobe_f13` 是一套独立的着装网格。2027-01-01 22:09 的本机快照中，磁盘上已能匹配到 10 个蜜室切片目录，已保存的相关 UE 地图仍为 0 张。目录数量只统计匹配到的清单，无法说明每个文件都已写完。这个例子说明了源记录、切片、网格和关卡可以处于不同进度。
+以奥莉拉娜为例，`DT_f` 有 14 条源记录，`wardrobe_f13` 是一套独立的着装网格。2027-01-01 22:09 时能匹配到 10 个切片目录，但还没有对应地图。01-02 再次核对时，14 个切片都已生成内容地图和菜单按钮，包括独立的 FM 条目。目录数量只统计匹配到的清单，无法证明每个文件都已写完。
 
 查看即时状态可执行 `python -B -X utf8 Tools/import_character.py 奥莉拉娜 --dry-run`。它会扫描磁盘，不启动 UE，也不会把本次统计写回数据表。
 
@@ -259,23 +259,38 @@ $menu.characters.rooms | Where-Object { $_.slice -eq $name } | Format-List suit,
 ```powershell
 # 静态检查。轨道检查需要 NumPy
 python -B -X utf8 Tools/check_tracks.py Import/j_eros01_10
-python -B -X utf8 Tools/check_menu.py
+python -B -X utf8 Tools/check_menu.py --embedded
 python -B -X utf8 -m unittest discover -s Tools/tests
 
-# 下面两条会启动现有 Development 游戏，关闭渲染和声音，日志写入 _work
-python -B -X utf8 Tools/check_menu.py --exe --controls
+# 完成 Cook 后，可再对照本次构建留在磁盘的散装地图
+python -B -X utf8 Tools/check_menu.py --embedded Saved/Cooked/Windows/MishiUE/Content/Mishi/Maps
+
+# 以下命令会启动现有 Development 游戏，关闭渲染和声音，日志写入 _work
+python -B -X utf8 Tools/check_menu.py --exe --controls --jobs 4
+python -B -X utf8 Tools/check_playback.py --rooms-of 奥莉拉娜 --jobs 4
 python -B -X utf8 Tools/check_playback.py --scene j_eros01_10
 ```
+
+`--rooms-of` 可使用中文名、英文名或代号。它按已导入关卡的角色归属筛选，包含 FM，排除战斗。它与逐项指定的 `--scene` 互斥。核对总量时先查看角色预检结果，避免只验证已经存在的关卡而漏掉未导入项。
+
+测试候选目录时，两种运行检查都可在 `--exe` 后指定该目录内的 `Windows/MishiUE/Binaries/Win64/MishiUE.exe`。切换正式目录前先看两个命令的退出码和日志，分别位于 `_work/check_menu/` 和 `_work/check_playback/`。并发进程使用独立的测试配置目录。
 
 | 证据 | 能确认什么 | 还需另查什么 |
 |---|---|---|
 | [check_tracks.py](../Tools/check_tracks.py) | 分析轨道跳变、负缩放和手腕偏差 | 工具打印诊断值，需要阅读输出 |
 | 本轮导入报告与磁盘资产 | 资源实际输出，步骤有没有异常或关键警告 | `import_slice.py` 捕获异常后仍会尝试写报告。检查时间戳，防止把旧报告当成本次结果 |
 | [check_menu.py](../Tools/check_menu.py) | 源切片、同名地图、菜单 JSON、卡片按钮和图片文件的一致性 | 不会读取已封装的菜单 Actor，也不会发现从未建立源切片的条目 |
+| `check_menu.py --embedded` | 逐个核对菜单和各关卡的原始 JSON 文本是否保存在 `.umap` 或同名 `.uexp` 中 | 支持当前工程的 UTF-8 和 UTF-16LE 文本，换行按导入器归一化。仅改空格也会导致不匹配。该检查不读取最终的 IoStore 容器 |
 | `check_menu.py --exe --controls` | 逐张直接加载菜单和清单中的地图，检查实际世界名、初始化日志及部分控件 | 直接加载跳过了菜单点击。无渲染检查无法判断黑脸、穿模或缩略图质量 |
 | [check_playback.py](../Tools/check_playback.py) | 检查阶段切换、语音路由和备用网格加载日志 | 不验证实际音质和画面效果 |
 
-**本机统计口径**　2027-01-01 22:09 静态核对得到 10 个菜单角色、76 张卡片、73 个蜜室、11 个战斗展示和 167 张菜单图片。`Maps/` 有 90 张地图，其中 84 张是菜单内容，另有 5 张独立舞台和 1 张菜单地图。菜单加载检查的范围是其中 85 张，另外 5 张舞台需要独立验证。
+**本机统计口径**　2027-01-02 静态核对得到 11 个菜单角色、90 张卡片、87 个蜜室、11 个战斗展示和 196 张菜单图片。`Maps/` 有 104 张地图，其中 98 张是菜单内容，另有 5 张独立舞台和 1 张菜单地图。菜单加载检查的范围是其中 99 张，另外 5 张舞台不在该检查范围内。
+
+### 交换发布目录时如何保留旧版
+
+2027-01-02 的实际发布中，先用独立的候选目录核对 99 个入口，再对奥莉拉娜的 14 项做专项回归。确认游戏进程退出后，将原版 `Windows/MishiUE/Saved` 复制进候选目录，按相对路径和文件摘要核对 220 个文件。随后在同一磁盘内将旧目录改名为 `out/package_prev`，将候选目录改名为 `out/package`。如果第二次改名失败，先恢复原目录名。
+
+切换之后，从正式路径验证了默认菜单、全部 98 个可选场景和 5 张独立舞台。若需回退，保留新版运行后产生的设置和存档，避免用旧版 `Saved` 覆盖新进度。发布记录详见[项目待办](todo.md)。
 
 ## 出错时从哪一层查
 

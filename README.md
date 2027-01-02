@@ -6,8 +6,8 @@ Unity 版在 `E:\code\othercode\mishi`（GitHub killinux/mishi），它负责把
 
 **只提交代码。** `Import/`（游戏导出物）、`Content/`（导入后的资产）、`out/`、`Saved/` 都不进 git，仅供个人使用。
 
-截至 2027-01-01，本机 Windows 版有 10 个角色、73 个密室和 11 场战斗。
-可用 `python Tools/check_menu.py` 核对当前菜单。剩余工作见 [待办 E 节](docs/todo.md#e-还没做的密室12-27-盘点)。
+截至 2027-01-02，本机 Windows 版有 11 个角色、87 个密室和 11 场战斗，含奥莉拉娜的 14 个密室。
+可用 `python Tools/check_menu.py --embedded` 核对菜单和关卡配置。剩余工作见 [待办 E 节](docs/todo.md#e-还没做的密室12-27-盘点)。
 
 [蜜室关卡导入与打包原理](docs/room_pipeline.md) 整理了 Unity 导出、历史批处理、UE 关卡构建、菜单注册和 Windows 版验收。只导入角色数据表或衣柜网格不会新增蜜室。
 
